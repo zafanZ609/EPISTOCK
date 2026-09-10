@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
   :root{
@@ -1025,11 +1026,12 @@ function renderStockResumen(){
     <div class="card">
       <h2>Resumen del recuento</h2>
       <div class="table-scroll"><table class="admin-table">
-        <thead><tr><th>Referencia</th><th>Desglose</th><th>Total unidades</th></tr></thead>
+        <thead><tr><th>Referencia</th><th>Descripción</th><th>Desglose</th><th>Total unidades</th></tr></thead>
         <tbody>
           ${draft.items.map(item=>`
             <tr>
               <td>${esc(item.referencia)}</td>
+              <td>${esc(item.descripcion)||'—'}</td>
               <td>${item.capacidades.map(cc=>`${parseInt(cc.cajas,10)||0}×${cc.capacidad}`).join(' + ')}${parseInt(item.picos,10)?`${item.capacidades.length?' + ':''}${parseInt(item.picos,10)} picos`:''}</td>
               <td><strong>${calcularTotalItem(item)}</strong></td>
             </tr>`).join('')}
@@ -1138,14 +1140,20 @@ function renderDetalleRecuento(){
   c.innerHTML = `
     <button class="back-link" id="btn-volver-recuento">← Volver</button>
     <div class="card">
-      <h2>Recuento del ${fmtFechaHora(r.created_at)}</h2>
-      <p class="hint">Operario: ${esc(r.trabajador_nombre)||'—'} (Nº ${esc(r.numero_empleado)||'—'})</p>
+      <div class="toolbar">
+        <div>
+          <h2 style="margin:0">Recuento del ${fmtFechaHora(r.created_at)}</h2>
+          <p class="hint" style="margin:4px 0 0">Operario: ${esc(r.trabajador_nombre)||'—'} (Nº ${esc(r.numero_empleado)||'—'})</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btn-export-stock-excel">Exportar a Excel</button>
+      </div>
       <div class="table-scroll"><table class="admin-table">
-        <thead><tr><th>Referencia</th><th>Desglose</th><th>Total unidades</th></tr></thead>
+        <thead><tr><th>Referencia</th><th>Descripción</th><th>Desglose</th><th>Total unidades</th></tr></thead>
         <tbody>
           ${items.map(it=>`
             <tr>
               <td>${esc(it.referencia)}</td>
+              <td>${esc(it.descripcion)||'—'}</td>
               <td>${(it.detalle||[]).map(d=>`${d.cajas}×${d.capacidad}`).join(' + ')}${it.picos?`${(it.detalle||[]).length?' + ':''}${it.picos} picos`:''}</td>
               <td><strong>${it.total}</strong></td>
             </tr>`).join('')}
@@ -1153,6 +1161,21 @@ function renderDetalleRecuento(){
       </table></div>
     </div>`;
   document.getElementById('btn-volver-recuento').onclick = ()=>{ state.detalleRecuento=null; renderTab(); };
+  document.getElementById('btn-export-stock-excel').onclick = ()=> exportarStockExcel(items, r);
+}
+function exportarStockExcel(items, recuento){
+  const filas = items.map(it=>({
+    'Referencia': it.referencia,
+    'Descripción': it.descripcion || '',
+    'Desglose': (it.detalle||[]).map(d=>`${d.cajas}×${d.capacidad}`).join(' + ') + (it.picos ? `${(it.detalle||[]).length?' + ':''}${it.picos} picos` : ''),
+    'Total unidades': it.total,
+  }));
+  const ws = XLSX.utils.json_to_sheet(filas);
+  ws['!cols'] = [ {wch:16}, {wch:32}, {wch:28}, {wch:14} ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Stock');
+  const fecha = new Date(recuento.created_at).toISOString().slice(0,10);
+  XLSX.writeFile(wb, `stock_almacen_${fecha}.xlsx`);
 }
 
 /* ============================================================
