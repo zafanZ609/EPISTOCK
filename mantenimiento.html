@@ -358,6 +358,7 @@ const state = {
   tab:'nuevo',
   wizard:null,
   misRegistros:null,
+  misRegistrosFiltros:{linea:'', elemento:''},
   historial:null,
   historialFiltros:{tipoMant:'', trabajador:'', desde:'', hasta:''},
   catalogoTab:'lineas',
@@ -1822,6 +1823,8 @@ async function loadAllEventos(scopeTrabajadorId){
         referencia: it?(it.referencia||''):'', ubicacion: it?(it.ubicacion||''):'',
         observaciones: r.observaciones||'',
         adjuntoUrl: it?(it.foto_url||''):'', adjuntoTipo: it&&it.foto_url?'foto':'',
+        lineaCodigo: r.ambito==='linea' ? (r.linea_codigo||'') : '',
+        elementoNombre: it ? (it.elemento_nombre||'') : '',
         sourceTable:'mant_registros', sourceId:r.id,
       });
     });
@@ -1910,7 +1913,37 @@ async function renderTabMisRegistros(){
   el.innerHTML = '<div class="spinner"></div>';
   const rows = await loadAllEventos(state.trabajador.id);
   state.misRegistros = rows;
-  el.innerHTML = renderEventosCards(rows);
+  drawMisRegistros();
+}
+
+function drawMisRegistros(){
+  const el = document.getElementById('tab-content');
+  const rows = state.misRegistros || [];
+  const f = state.misRegistrosFiltros;
+  const lineaOpts = Array.from(new Set(rows.filter(r=>r.tipoCode==='lineas_fabricacion' && r.lineaCodigo).map(r=>r.lineaCodigo))).sort();
+  const elementoOpts = Array.from(new Set(rows.filter(r=>r.tipoCode==='lineas_fabricacion' && r.elementoNombre).map(r=>r.elementoNombre))).sort();
+  const filtered = rows.filter(r=>{
+    if(f.linea && !(r.tipoCode==='lineas_fabricacion' && r.lineaCodigo===f.linea)) return false;
+    if(f.elemento && !(r.tipoCode==='lineas_fabricacion' && r.elementoNombre===f.elemento)) return false;
+    return true;
+  });
+  let html = '<div class="card">';
+  html += '<div class="section-title" style="margin-bottom:8px;">Filtrar por línea y elemento a reparar</div>';
+  html += `<div class="filters-row">
+    <select id="mf-linea"><option value="">Todas las líneas</option>${lineaOpts.map(l=>`<option value="${esc(l)}" ${f.linea===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
+    <select id="mf-elemento"><option value="">Todos los elementos</option>${elementoOpts.map(x=>`<option value="${esc(x)}" ${f.elemento===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+    ${(f.linea||f.elemento)?'<button class="btn btn-outline btn-sm" id="mf-clear">Quitar filtros</button>':''}
+  </div>`;
+  if(lineaOpts.length===0 && elementoOpts.length===0){
+    html += '<div class="hint">Estos filtros se rellenan con tus registros de Líneas de Fabricación.</div>';
+  }
+  html += '</div>';
+  html += renderEventosCards(filtered);
+  el.innerHTML = html;
+  document.getElementById('mf-linea').onchange = e=>{ f.linea=e.target.value; drawMisRegistros(); };
+  document.getElementById('mf-elemento').onchange = e=>{ f.elemento=e.target.value; drawMisRegistros(); };
+  const clearBtn = document.getElementById('mf-clear');
+  if(clearBtn) clearBtn.onclick = ()=>{ f.linea=''; f.elemento=''; drawMisRegistros(); };
 }
 
 function renderEventosCards(rows){
