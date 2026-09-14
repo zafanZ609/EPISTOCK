@@ -77,7 +77,49 @@
     return "<h1>" + escapeHtml(EMPRESA.titulo_principal || "Prevención de Riesgos Laborales") + "</h1><p>" + escapeHtml(EMPRESA.titulo_secundario || "EPIStock") + "</p>";
   }
   function epiIcon(epi) { return CATEGORIA_ICONO[epi.categoria] || "📦"; }
-  function stockEstado(epi) { if (epi.stock <= 0) return "critical"; if (epi.stock <= epi.umbral) return "warning"; return "ok"; }
+  /* ---------- stock por talla ---------- */
+  // Un EPI con tallas guarda el desglose en stock_tallas (jsonb {talla: unidades}).
+  // El campo stock siempre se mantiene igual a la suma de stock_tallas para ese caso,
+  // de modo que el resto de la app (resúmenes, listados) puede seguir leyendo epi.stock.
+  function tieneTallas(epi) { return !!(epi && epi.tallas && epi.tallas.length); }
+  function stockTalla(epi, talla) {
+    if (!epi) return 0;
+    if (!tieneTallas(epi)) return epi.stock || 0;
+    if (!talla) return 0;
+    return (epi.stock_tallas && epi.stock_tallas[talla]) || 0;
+  }
+  function stockTotalEpi(epi) {
+    if (!epi) return 0;
+    if (!tieneTallas(epi)) return epi.stock || 0;
+    var total = 0;
+    for (var i = 0; i < epi.tallas.length; i++) total += stockTalla(epi, epi.tallas[i]);
+    return total;
+  }
+  function repartirStockPorTallas(total, tallas) {
+    var n = tallas.length;
+    if (!n) return {};
+    var base = Math.floor((total || 0) / n);
+    var rem = (total || 0) % n;
+    var map = {};
+    for (var i = 0; i < n; i++) map[tallas[i]] = base + (i < rem ? 1 : 0);
+    return map;
+  }
+  function stockEstado(epi) {
+    if (tieneTallas(epi)) {
+      var min = null;
+      for (var i = 0; i < epi.tallas.length; i++) {
+        var v = stockTalla(epi, epi.tallas[i]);
+        if (min === null || v < min) min = v;
+      }
+      if (min === null) min = 0;
+      if (min <= 0) return "critical";
+      if (min <= epi.umbral) return "warning";
+      return "ok";
+    }
+    if (epi.stock <= 0) return "critical";
+    if (epi.stock <= epi.umbral) return "warning";
+    return "ok";
+  }
   function getEpi(id) { for (var i = 0; i < EPIS.length; i++) if (EPIS[i].id === id) return EPIS[i]; return null; }
   function getPuesto(id) { for (var i = 0; i < PUESTOS.length; i++) if (PUESTOS[i].id === id) return PUESTOS[i]; return null; }
   function getDocInteres(id) { for (var i = 0; i < DOCS_INTERES.length; i++) if (DOCS_INTERES[i].id === id) return DOCS_INTERES[i]; return null; }
@@ -595,27 +637,44 @@
   /* ---------- solicitud de EPI ---------- */
   function startSolicitud(epiId) {
     var epi = getEpi(epiId);
-    if (!epi || epi.stock < 1) { toast("Este EPI no tiene stock disponible."); return; }
-    ui.solicitud = { epiId: epiId, step: 1, talla: (epi.tallas && epi.tallas[0]) || null, cantidad: 1, sig: null };
+    if (!epi || stockTotalEpi(epi) < 1) { toast("Este EPI no tiene stock disponible."); return; }
+    var tallaInicial = null;
+    if (tieneTallas(epi)) {
+      tallaInicial = epi.tallas[0];
+      for (var i = 0; i < epi.tallas.length; i++) {
+        if (stockTalla(epi, epi.tallas[i]) > 0) { tallaInicial = epi.tallas[i]; break; }
+      }
+    }
+    ui.solicitud = { epiId: epiId, step: 1, talla: tallaInicial, cantidad: 1, sig: null };
     ui.modal = null;
     ui.screen = "solicitud";
     render();
   }
   function cancelSolicitud() { ui.solicitud = null; ui.screen = "epis"; render(); }
-  function solicitudSetTalla(t) { if (ui.solicitud) { ui.solicitud.talla = t; render(); } }
+  function solicitudSetTalla(t) {
+    if (!ui.solicitud) return;
+    var epi = getEpi(ui.solicitud.epiId);
+    var max = stockTalla(epi, t);
+    if (max < 1) return; // no se puede elegir una talla agotada
+    ui.solicitud.talla = t;
+    if (ui.solicitud.cantidad > max) ui.solicitud.cantidad = max;
+    render();
+  }
   function solicitudCantidad(delta) {
     if (!ui.solicitud) return;
     var epi = getEpi(ui.solicitud.epiId);
+    var max = tieneTallas(epi) ? stockTalla(epi, ui.solicitud.talla) : (epi ? epi.stock : 0);
     var n = ui.solicitud.cantidad + delta;
     if (n < 1) n = 1;
-    if (epi && n > epi.stock) n = epi.stock;
+    if (n > max) n = max;
     ui.solicitud.cantidad = n;
     render();
   }
   function solicitudAceptar() {
     if (!ui.solicitud) return;
     var epi = getEpi(ui.solicitud.epiId);
-    if (!epi || epi.stock < ui.solicitud.cantidad) { ui.formError = "No hay stock suficiente."; render(); return; }
+    var max = tieneTallas(epi) ? stockTalla(epi, ui.solicitud.talla) : (epi ? epi.stock : 0);
+    if (!epi || max < ui.solicitud.cantidad || max < 1) { ui.formError = "No hay stock suficiente."; render(); return; }
     ui.formError = "";
     ui.solicitud.step = 2;
     render();
@@ -649,6 +708,10 @@
       return;
     }
     epi.stock = rpcRes.data.stock_restante;
+    if (tieneTallas(epi) && s.talla) {
+      epi.stock_tallas = epi.stock_tallas || {};
+      epi.stock_tallas[s.talla] = Math.max(0, (epi.stock_tallas[s.talla] || 0) - s.cantidad);
+    }
     ui.lastConfirm = {
       id: rpcRes.data.movimiento_id, ts: rpcRes.data.ts, trabajadorNombre: ui.trabajador.nombre,
       epiNombre: epi.nombre, talla: s.talla, cantidad: s.cantidad, firmaPng: s.sig
@@ -667,22 +730,28 @@
 
     var body = "";
     if (s.step === 1) {
+      var conTallas = tieneTallas(epi);
+      var stockDisponible = conTallas ? stockTalla(epi, s.talla) : epi.stock;
       var tallaHtml = "";
-      if (epi.tallas && epi.tallas.length) {
+      if (conTallas) {
         tallaHtml = '<div class="field"><label>Talla / referencia</label><div class="tile-select">' +
-          epi.tallas.map(function (t) { return '<button type="button" class="' + (t === s.talla ? "selected" : "") + '" data-action="set-talla" data-talla="' + escapeHtml(t) + '">' + escapeHtml(t) + "</button>"; }).join("") +
+          epi.tallas.map(function (t) {
+            var st = stockTalla(epi, t);
+            var agotada = st < 1;
+            return '<button type="button" class="' + (t === s.talla ? "selected" : "") + (agotada ? " disabled" : "") + '"' + (agotada ? " disabled" : "") + ' data-action="set-talla" data-talla="' + escapeHtml(t) + '">' + escapeHtml(t) + (agotada ? " (agotada)" : "") + "</button>";
+          }).join("") +
           "</div></div>";
       }
-      body = '<div class="epi-detail-head"><div class="epi-detail-photo">' + (epi.foto_url ? ('<img src="' + escapeHtml(epi.foto_url) + '" alt="">') : epiIcon(epi)) + '</div><div><h3 style="font-size:18px;">' + escapeHtml(epi.nombre) + '</h3><div class="mini-item-sub">' + escapeHtml(epi.categoria || "") + " · stock: " + epi.stock + "</div></div></div>" +
+      body = '<div class="epi-detail-head"><div class="epi-detail-photo">' + (epi.foto_url ? ('<img src="' + escapeHtml(epi.foto_url) + '" alt="">') : epiIcon(epi)) + '</div><div><h3 style="font-size:18px;">' + escapeHtml(epi.nombre) + '</h3><div class="mini-item-sub">' + escapeHtml(epi.categoria || "") + " · stock: " + (conTallas ? (stockDisponible + " (talla " + escapeHtml(s.talla || "") + ") · " + stockTotalEpi(epi) + " en total") : epi.stock) + "</div></div></div>" +
         tallaHtml +
         '<div class="field"><label>Cantidad</label><div class="qty-stepper">' +
         '<button type="button" data-action="qty-menos"' + (s.cantidad <= 1 ? " disabled" : "") + ">−</button>" +
         '<div class="qty-value mono">' + s.cantidad + "</div>" +
-        '<button type="button" data-action="qty-mas"' + (s.cantidad >= epi.stock ? " disabled" : "") + ">+</button>" +
+        '<button type="button" data-action="qty-mas"' + (s.cantidad >= stockDisponible ? " disabled" : "") + ">+</button>" +
         "</div></div>" +
         (ui.formError ? '<p class="field-error" style="text-align:center;">' + escapeHtml(ui.formError) + "</p>" : "") +
         '<div class="btn-row" style="margin-top:18px;"><button class="btn btn-ghost" data-action="cancelar-solicitud">Cancelar</button>' +
-        '<button class="btn btn-primary" data-action="solicitud-aceptar"' + (epi.stock < 1 ? " disabled" : "") + ">Aceptar</button></div>";
+        '<button class="btn btn-primary" data-action="solicitud-aceptar"' + (stockDisponible < 1 ? " disabled" : "") + ">Aceptar</button></div>";
     } else if (s.step === 2) {
       body = '<h3 style="font-size:18px;margin-bottom:4px;">Resumen de la solicitud</h3><p class="mini-item-sub" style="margin-bottom:6px;">Revisa los datos antes de firmar.</p>' +
         '<div class="summary-list">' +
@@ -872,15 +941,18 @@
       statCard("Tipos de EPI", EPIS.length, "en catálogo") +
       statCard("Unidades en stock", totalUnidades, "en almacén") +
       statCard("Solicitudes este mes", solicitudesMes, now.toLocaleDateString("es-ES", { month: "long", year: "numeric" })) +
-      statCard("Stock bajo mínimo", bajoStock.length, bajoStock.length ? "requieren reposición" : "todo en orden", bajoStock.length ? (bajoStock.some(function (e) { return e.stock <= 0; }) ? "critical" : "warning") : "") +
+      statCard("Stock bajo mínimo", bajoStock.length, bajoStock.length ? "requieren reposición" : "todo en orden", bajoStock.length ? (bajoStock.some(function (e) { return stockEstado(e) === "critical"; }) ? "critical" : "warning") : "") +
       "</div>";
     var alerts = "";
     if (bajoStock.length) {
       alerts = '<div class="section"><div class="section-head"><h2>Alertas de stock mínimo<span class="count-badge">' + bajoStock.length + "</span></h2></div>" +
         '<div class="alerts-list">' + bajoStock.map(function (e) {
-          var crit = e.stock <= 0;
+          var crit = stockEstado(e) === "critical";
+          var detalle = tieneTallas(e)
+            ? e.tallas.filter(function (t) { return stockTalla(e, t) <= e.umbral; }).map(function (t) { return t + ": " + stockTalla(e, t); }).join(" · ")
+            : (e.stock + " / " + e.umbral + " uds.");
           return '<div class="alert-card' + (crit ? " is-critical" : "") + '"><div><div class="alert-card-title">' + escapeHtml(e.nombre) + "</div><div class=\"alert-card-sub\">" + escapeHtml(e.categoria || "") + "</div></div>" +
-            '<div style="display:flex;align-items:center;gap:16px;"><div class="alert-card-stock mono">' + e.stock + " / " + e.umbral + " uds.</div>" +
+            '<div style="display:flex;align-items:center;gap:16px;"><div class="alert-card-stock mono">' + escapeHtml(detalle) + "</div>" +
             '<button class="btn btn-outline btn-sm" data-action="admin-open-reponer" data-id="' + e.id + '">Reponer stock</button></div></div>';
         }).join("") + "</div></div>";
     }
@@ -921,7 +993,10 @@
         var estado = stockEstado(e);
         var badge = estado === "ok" ? '<span class="badge badge-ok">OK</span>' : estado === "warning" ? '<span class="badge badge-warning">Bajo</span>' : '<span class="badge badge-critical">Agotado</span>';
         var photo = e.foto_url ? ('<img src="' + escapeHtml(e.foto_url) + '" alt="" style="width:100%;height:100%;object-fit:cover;">') : epiIcon(e);
-        return "<tr><td><div class=\"file-preview\">" + photo + "</div></td><td>" + escapeHtml(e.nombre) + "</td><td>" + escapeHtml(e.categoria || "") + '</td><td class="mono">' + e.stock + '</td><td class="mono">' + e.umbral + "</td><td>" + badge + '</td><td><div class="actions-cell">' +
+        var stockCell = tieneTallas(e)
+          ? ('<div style="font-size:12px;line-height:1.6;">' + e.tallas.map(function (t) { return escapeHtml(t) + ": " + stockTalla(e, t); }).join("<br>") + '</div><div style="margin-top:2px;">Total: ' + e.stock + "</div>")
+          : String(e.stock);
+        return "<tr><td><div class=\"file-preview\">" + photo + "</div></td><td>" + escapeHtml(e.nombre) + "</td><td>" + escapeHtml(e.categoria || "") + '</td><td class="mono">' + stockCell + '</td><td class="mono">' + e.umbral + "</td><td>" + badge + '</td><td><div class="actions-cell">' +
           '<button class="btn btn-ghost btn-sm" data-action="admin-open-reponer" data-id="' + e.id + '">Reponer</button>' +
           '<button class="btn btn-ghost btn-sm" data-action="admin-open-epi" data-id="' + e.id + '">Editar</button>' +
           '<button class="btn-danger-text" data-action="admin-eliminar-epi" data-id="' + e.id + '">Eliminar</button>' +
@@ -1073,7 +1148,8 @@
         '<form id="form-admin-modal">' +
         '<div class="field"><label>Nombre</label><input name="nombre" required placeholder="Ej. Guantes anticorte" value="' + (e ? escapeHtml(e.nombre) : "") + '"></div>' +
         '<div class="field"><label>Categoría</label><select name="categoria"><option value="">— Elegir —</option>' + CATEGORIAS.map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (e && e.categoria === c ? " selected" : "") + '>' + escapeHtml(c) + "</option>"; }).join("") + "</select></div>" +
-        '<div class="field"><label>Tallas / referencias (opcional)</label><input name="tallas" placeholder="Ej. S, M, L, XL" value="' + (e ? escapeHtml((e.tallas || []).join(", ")) : "") + '"></div>' +
+        '<div class="field"><label>Tallas / referencias (opcional)</label><input name="tallas" placeholder="Ej. S, M, L, XL" value="' + (e ? escapeHtml((e.tallas || []).join(", ")) : "") + '">' +
+        '<span class="field-hint">Si indicas tallas, el stock se controla por talla. El stock inicial se repartirá a partes iguales entre ellas; después podrás ajustar cada talla desde "Reponer".</span></div>' +
         '<div class="row-2">' + (e ? "" : '<div class="field"><label>Stock inicial</label><input name="stock" type="number" min="0" step="1" value="0" required></div>') +
         '<div class="field"><label>Umbral de alerta</label><input name="umbral" type="number" min="0" step="1" value="' + (e ? e.umbral : 5) + '" required></div></div>' +
         '<div class="field"><label>Foto del EPI (opcional)</label><input type="file" name="foto" accept="image/*"></div>' +
@@ -1089,9 +1165,21 @@
 
     if (mode === "reponer") {
       var e2 = getEpi(ui.modal.id);
+      var conTallas2 = tieneTallas(e2);
+      var tallaSel = ui.modal.talla || (conTallas2 ? e2.tallas[0] : null);
+      var tallaBlock = "";
+      if (conTallas2) {
+        tallaBlock = '<div class="field"><label>Talla a reponer</label><div class="tile-select">' +
+          e2.tallas.map(function (t) {
+            return '<button type="button" class="' + (t === tallaSel ? "selected" : "") + '" data-action="reponer-talla" data-talla="' + escapeHtml(t) + '">' + escapeHtml(t) + ' <span class="mono" style="opacity:.65;">(' + stockTalla(e2, t) + ")</span></button>";
+          }).join("") +
+          '</div><input type="hidden" name="talla" value="' + escapeHtml(tallaSel || "") + '"></div>';
+      }
+      var stockActualTxt = conTallas2 ? (stockTalla(e2, tallaSel) + " uds. de la talla " + escapeHtml(tallaSel || "") + " · " + e2.stock + " uds. en total") : ((e2 ? e2.stock : "—") + " uds.");
       return modalWrap("Reponer stock" + (e2 ? " — " + escapeHtml(e2.nombre) : ""),
         '<form id="form-admin-modal">' +
-        '<p class="field-hint" style="margin-bottom:14px;">Stock actual: <strong class="mono">' + (e2 ? e2.stock : "—") + "</strong> uds.</p>" +
+        '<p class="field-hint" style="margin-bottom:14px;">Stock actual: <strong class="mono">' + stockActualTxt + "</strong></p>" +
+        tallaBlock +
         '<div class="field"><label>Unidades a añadir</label><input name="cantidad" type="number" min="1" step="1" value="1" required></div>' +
         '<div class="field"><label>Responsable de la reposición</label><input name="responsable" required placeholder="Nombre de quien repone"></div>' +
         (ui.formError ? '<p class="field-error">' + escapeHtml(ui.formError) + "</p>" : "") +
@@ -1225,12 +1313,27 @@
     try {
       var epiId = id;
       if (id) {
+        var oldEpi = getEpi(id);
+        if (oldEpi && tallas.length && tieneTallas(oldEpi)) {
+          // ya tenía tallas: conservamos el stock de las que se mantienen, las nuevas empiezan a 0
+          var newMap = {}; var totalKept = 0;
+          tallas.forEach(function (t) { var v = (oldEpi.stock_tallas || {})[t] || 0; newMap[t] = v; totalKept += v; });
+          payload.stock_tallas = newMap;
+          payload.stock = totalKept;
+        } else if (oldEpi && tallas.length && !tieneTallas(oldEpi)) {
+          // no tenía tallas y ahora se añaden: repartimos el stock actual a partes iguales entre las tallas
+          payload.stock_tallas = repartirStockPorTallas(oldEpi.stock, tallas);
+        } else if (oldEpi && !tallas.length && tieneTallas(oldEpi)) {
+          // se han quitado todas las tallas: se mantiene el total, se vacía el desglose
+          payload.stock_tallas = {};
+        }
         var upd = await sb.from("epis").update(payload).eq("id", id);
         if (upd.error) throw new Error(upd.error.message);
       } else {
         var stockInicial = parseInt(form.stock.value, 10);
         if (isNaN(stockInicial) || stockInicial < 0) stockInicial = 0;
         payload.stock = stockInicial;
+        if (tallas.length) payload.stock_tallas = repartirStockPorTallas(stockInicial, tallas);
         var ins = await sb.from("epis").insert(payload).select().single();
         if (ins.error) throw new Error(ins.error.message);
         epiId = ins.data.id;
@@ -1265,17 +1368,26 @@
     var cantidad = parseInt(form.cantidad.value, 10);
     var responsable = form.responsable.value.trim();
     if (!epi) { ui.modal = null; render(); return; }
+    var conTallas = tieneTallas(epi);
+    var talla = conTallas ? (form.talla ? form.talla.value : null) : null;
+    if (conTallas && !talla) { ui.formError = "Selecciona una talla."; render(); return; }
     if (!cantidad || cantidad < 1) { ui.formError = "Indica una cantidad válida."; render(); return; }
     if (!responsable) { ui.formError = "Indica quién realiza la reposición."; render(); return; }
     ui.busy = true; ui.formError = ""; render();
     var nuevoStock = epi.stock + cantidad;
-    var upd = await sb.from("epis").update({ stock: nuevoStock }).eq("id", id);
+    var payload = { stock: nuevoStock };
+    if (conTallas) {
+      var stockTallas = Object.assign({}, epi.stock_tallas || {});
+      stockTallas[talla] = (stockTallas[talla] || 0) + cantidad;
+      payload.stock_tallas = stockTallas;
+    }
+    var upd = await sb.from("epis").update(payload).eq("id", id);
     if (upd.error) { ui.busy = false; ui.formError = "No se ha podido reponer: " + upd.error.message; render(); return; }
-    await sb.from("movimientos").insert({ tipo: "reposicion", trabajador_id: null, trabajador_nombre: null, epi_id: epi.id, epi_nombre: epi.nombre, talla: null, cantidad: cantidad, firma_url: null, responsable: responsable });
+    await sb.from("movimientos").insert({ tipo: "reposicion", trabajador_id: null, trabajador_nombre: null, epi_id: epi.id, epi_nombre: epi.nombre, talla: talla, cantidad: cantidad, firma_url: null, responsable: responsable });
     ui.busy = false; ui.modal = null; ui.formError = "";
     await cargarCatalogo();
     if (ui.adminHistorial !== null) await cargarAdminHistorial();
-    toast("Stock repuesto: +" + cantidad + " × " + epi.nombre + ".");
+    toast("Stock repuesto: +" + cantidad + " × " + epi.nombre + (talla ? " (talla " + talla + ")" : "") + ".");
   }
 
   async function adminGuardarEmpresa(form) {
@@ -1704,6 +1816,7 @@
     else if (action === "open-doc-interes") openDocInteres(id);
     else if (action === "cancelar-solicitud") cancelSolicitud();
     else if (action === "set-talla") solicitudSetTalla(el.getAttribute("data-talla"));
+    else if (action === "reponer-talla") { if (ui.modal) { ui.modal.talla = el.getAttribute("data-talla"); render(); } }
     else if (action === "qty-menos") solicitudCantidad(-1);
     else if (action === "qty-mas") solicitudCantidad(1);
     else if (action === "solicitud-aceptar") solicitudAceptar();

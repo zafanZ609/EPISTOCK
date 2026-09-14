@@ -167,6 +167,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
 .tile-select { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; margin: 6px 0 4px; }
 .tile-select button { padding: 12px 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; font-size: 14px; min-height: 48px; }
 .tile-select button.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tile-select button:disabled { opacity: .45; cursor: not-allowed; }
 .summary-list { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 22px; }
 .summary-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .summary-row .label { color: var(--text-muted); }
