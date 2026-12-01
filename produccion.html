@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Producción · ECOCOAT / Zafan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --steel-900:#111827; --steel-800:#1f2937; --steel-700:#374151; --steel-600:#4b5563;
+  --steel-400:#9ca3af; --steel-200:#e5e7eb; --steel-100:#f3f4f6; --steel-50:#f9fafb;
+  --amber:#f59e0b; --amber-dark:#b45309; --amber-50:#fffbeb;
+  --green:#16a34a; --red:#dc2626; --red-50:#fef2f2; --blue:#2563eb;
+  --ok:#16a34a; --okbg:#f0fdf4; --warn:#b45309; --warnbg:#fffbeb; --bad:#dc2626; --badbg:#fef2f2;
+  --radius:12px;
+  --shadow:0 1px 2px rgba(17,24,39,.06), 0 1px 3px rgba(17,24,39,.08);
+  --shadow-lg:0 10px 25px -5px rgba(17,24,39,.15), 0 8px 10px -6px rgba(17,24,39,.08);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--steel-100);color:var(--steel-900);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+button{font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1.5px solid var(--steel-200);background:#fff;color:var(--steel-800);border-radius:9px;padding:9px 14px;font-size:13.5px;font-weight:700;transition:filter .15s,transform .05s}
+button:hover{border-color:var(--steel-400)}
+button:active{transform:scale(.98)}
+button.pri{background:var(--steel-900);border-color:var(--steel-900);color:#fff} button.pri:hover{filter:brightness(1.15)}
+button.amb{background:var(--amber);border-color:var(--amber);color:#1a1200} button.amb:hover{filter:brightness(1.06)}
+button.dang{background:var(--red-50);border-color:var(--red-50);color:var(--red)}
+button.sm{padding:6px 11px;font-size:12.5px;border-radius:7px}
+button:disabled{opacity:.5;pointer-events:none}
+.full{width:100%}
+input,select,textarea{font-family:inherit;border:1.5px solid var(--steel-200);border-radius:8px;padding:8px 10px;font-size:13.5px;background:#fff;color:var(--steel-900);outline:none;min-width:0;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--amber)}
+input[type=number]{width:90px}
+input[type=checkbox]{accent-color:var(--amber);width:16px;height:16px;vertical-align:-3px;margin:0 4px 0 0}
+label{display:block;font-size:12.5px;font-weight:600;color:var(--steel-700);margin-bottom:6px}
+.hidden{display:none!important}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+.mut{color:var(--steel-600)}
+.hint{font-size:12px;color:var(--steel-400);margin-top:4px}
+.card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+h2{font-size:15.5px;font-weight:700;margin:0 0 14px;color:var(--steel-900)}
+h3{font-size:14px;font-weight:700;margin:0 0 10px}
+.section-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--steel-400);margin:0 0 8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--steel-400);padding:8px;border-bottom:1.5px solid var(--steel-200);white-space:nowrap;font-weight:600}
+td{padding:8px;border-bottom:1px solid var(--steel-100);vertical-align:middle}
+.tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em;display:inline-block;background:var(--steel-100);color:var(--steel-700)}
+.tag.ok{background:var(--okbg);color:var(--ok)} .tag.warn{background:var(--warnbg);color:var(--warn)} .tag.bad{background:var(--badbg);color:var(--bad)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--steel-900);color:#fff;padding:12px 20px;border-radius:10px;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-lg);z-index:100;max-width:90vw}
+.toast.error{background:var(--red)} .toast.success{background:var(--green)}
+.spinner{width:26px;height:26px;border:3px solid var(--steel-200);border-top-color:var(--amber);border-radius:50%;animation:spin .7s linear infinite;margin:40px auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+.empty-state{text-align:center;padding:40px 20px;color:var(--steel-400);font-size:13.5px}
+/* Login (igual que Almacén) */
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,var(--steel-900) 0%,var(--steel-800) 45%,var(--steel-700) 100%);padding:24px}
+.login-card{width:100%;max-width:400px;background:#fff;border-radius:16px;box-shadow:var(--shadow-lg);padding:32px 28px}
+.login-brand{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:22px;text-align:center}
+.login-brand img{width:56px;height:56px;object-fit:contain;border-radius:10px}
+.login-brand .empresa{font-size:12.5px;color:var(--steel-600);font-weight:600;letter-spacing:.02em}
+.login-brand h1{font-size:22px;font-weight:800;margin:0;color:var(--steel-900)}
+.login-brand .sub{font-size:13px;color:var(--amber-dark);font-weight:600;background:var(--amber-50);padding:2px 10px;border-radius:999px}
+.field{margin-bottom:14px}
+.field input{width:100%;padding:11px 12px;border-radius:9px;font-size:15px}
+.login-card button.full{padding:11px 18px;font-size:14.5px}
+.login-alt{text-align:center;margin-top:12px;display:flex;flex-direction:column;gap:4px;align-items:center}
+.login-alt button{background:none;border:none;color:var(--steel-600);font-size:12.5px;font-weight:500;text-decoration:underline;padding:2px}
+.error-box{background:var(--red-50);color:var(--red);border:1px solid #fecaca;border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:14px}
+.info-box{background:var(--amber-50);color:var(--amber-dark);border:1px solid #fde68a;border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:14px}
+/* Barra superior y pestañas (igual que Almacén) */
+#app{min-height:100vh;display:flex;flex-direction:column}
+header.topbar{background:var(--steel-900);color:#fff;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:20;box-shadow:var(--shadow)}
+.topbar-left{display:flex;align-items:center;gap:10px;min-width:0}
+.topbar-left img{width:32px;height:32px;border-radius:7px;object-fit:contain;background:#fff}
+.topbar-titles{line-height:1.2;min-width:0}
+.topbar-titles .app-name{font-weight:800;font-size:15px}
+.topbar-titles .empresa-name{font-size:11px;color:var(--steel-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.topbar-right{display:flex;align-items:center;gap:10px}
+.user-chip{font-size:12.5px;background:var(--steel-800);padding:6px 10px;border-radius:999px;display:flex;align-items:center;gap:6px}
+.user-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--amber)}
+button.logout-btn{background:transparent;border:1px solid var(--steel-700);color:var(--steel-200);border-radius:8px;padding:7px 10px;font-size:12.5px;font-weight:600}
+button.logout-btn:hover{background:var(--steel-800)}
+nav.tabs{background:#fff;border-bottom:1px solid var(--steel-200);display:flex;gap:2px;padding:0 12px;overflow-x:auto;position:sticky;top:56px;z-index:15}
+nav.tabs button{background:none;border:none;border-radius:0;padding:13px 14px;font-size:13.5px;font-weight:600;color:var(--steel-600);border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs button.on{color:var(--steel-900);border-bottom-color:var(--amber)}
+nav.tabs button:hover{color:var(--steel-900)}
+main.content{flex:1;padding:20px 16px 60px;max-width:1200px;margin:0 auto;width:100%}
+/* Modal */
+.modal{position:fixed;inset:0;background:rgba(17,24,39,.55);display:flex;align-items:flex-start;justify-content:center;padding:5vh 12px;z-index:50;overflow:auto}
+.modal>.card{width:min(820px,100%);box-shadow:var(--shadow-lg)}
+/* ===== VISOR (pantalla de línea, modo oscuro acero) ===== */
+body.kiosk{background:var(--steel-900)}
+body.kiosk nav.tabs{background:var(--steel-800);border-color:var(--steel-700)}
+body.kiosk nav.tabs button{color:var(--steel-400)}
+body.kiosk nav.tabs button.on,body.kiosk nav.tabs button:hover{color:#fff}
+body.kiosk main.content{max-width:none}
+.vz{color:#f3f4f6}
+.vz .vhead{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.vz .vtitle{font-size:clamp(24px,3.2vw,40px);font-weight:800}
+.vz .vclock{margin-left:auto;font-size:clamp(22px,3vw,38px);font-variant-numeric:tabular-nums;font-weight:700;color:var(--amber)}
+.vz .vsub{color:var(--steel-400);font-size:clamp(14px,1.4vw,18px)}
+.vz select,.vz input{background:var(--steel-800);color:#f3f4f6;border-color:var(--steel-700)}
+.vz button{background:var(--steel-800);color:var(--steel-200);border-color:var(--steel-700)}
+.vz button.amb{background:var(--amber);border-color:var(--amber);color:#1a1200}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.kpi{background:var(--steel-800);border:1px solid var(--steel-700);border-radius:12px;padding:12px 16px}
+.kpi .l{color:var(--steel-400);font-size:clamp(12px,1.2vw,16px);font-weight:600}
+.kpi .v{font-size:clamp(30px,4.6vw,64px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+.kpi.ok .v{color:#4ade80} .kpi.warn .v{color:var(--amber)} .kpi.bad .v{color:#f87171}
+.pbar{position:relative;height:30px;background:var(--steel-800);border:1px solid var(--steel-700);border-radius:99px;overflow:hidden;margin-bottom:16px}
+.pbar .fill{position:absolute;left:0;top:0;bottom:0;background:var(--amber);transition:width .6s}
+.pbar .exp{position:absolute;top:-2px;bottom:-2px;width:4px;background:#fff;box-shadow:0 0 0 2px var(--steel-900)}
+.pbar .txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#fff;text-shadow:0 1px 2px #0008}
+.now{background:var(--steel-800);border:2px solid var(--amber);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.now .ref{font-size:clamp(28px,4vw,54px);font-weight:800;letter-spacing:.01em}
+.now .desc{font-size:clamp(16px,1.8vw,24px);color:var(--steel-200)}
+.now .meta{display:flex;gap:26px;flex-wrap:wrap;margin:10px 0 12px;font-size:clamp(15px,1.6vw,22px)}
+.now .meta b{font-size:clamp(22px,2.6vw,34px)}
+.vz table{color:#f3f4f6}
+.vz th{color:var(--steel-400);border-color:var(--steel-700)}
+.vz td{border-color:var(--steel-800);font-size:clamp(14px,1.35vw,19px)}
+.vz tr.cur td{background:var(--steel-800)}
+.vz tr.cur td:first-child{box-shadow:inset 4px 0 0 var(--amber)}
+.vz tr.done td{color:var(--steel-600)}
+.esc{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+.esc span{background:var(--steel-700);border-radius:6px;padding:1px 7px;font-size:13px;color:var(--steel-200)}
+.vz .tag{background:var(--steel-700);color:var(--steel-200)}
+.vz .tag.ok{background:#14532d;color:#86efac}.vz .tag.warn{background:#78350f;color:#fcd34d}.vz .tag.bad{background:#7f1d1d;color:#fca5a5}
+.regbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.regbox button.big{font-size:20px;padding:10px 20px;font-weight:800}
+.vz .vtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:520px){.login-card{padding:26px 20px}.topbar-titles .empresa-name{max-width:140px}}
+/* Stock */
+.stk td.num,.stk th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stk td.neg{background:var(--badbg);color:var(--bad);font-weight:700}
+.stk td.low{background:var(--warnbg)}
+.stk small{display:block;color:var(--steel-400);font-size:11px}
+.scroll{overflow-x:auto}
+/* Programación */
+.plin{border-left:4px solid var(--amber)}
+.pitem td{padding:5px 6px}
+.pitem input[type=number]{width:80px}
+.flag{color:var(--red);font-weight:600;font-size:12px}
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden"></div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="topbar-left"><span id="tLogo"></span>
+      <div class="topbar-titles"><div class="app-name">Producción</div><div class="empresa-name" id="tEmp"></div></div>
+    </div>
+    <div class="topbar-right"><div class="user-chip"><span class="dot"></span><span id="uName"></span></div>
+      <button class="logout-btn" id="bLogout">Salir</button></div>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <main class="content" id="main"></main>
+</div>
+
+<div id="modal" class="modal hidden"></div>
+
+<script>
+// ===================== CONFIG =====================
+const SUPABASE_URL = 'https://tqquotgibizuqtcufknu.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRxcXVvdGdpYml6dXF0Y3Vma251Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc3ODY2MzEsImV4cCI6MjEwMzM2MjYzMX0.pz7hiQu301-h2jeHkp0KXKqA9D7NW490QP1xVDgk3H0';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ===================== UTILIDADES =====================
+const $ = s => document.querySelector(s);
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+function fmt(n, d=1){ if(n==null || isNaN(n)) return '–'; return Number(n).toLocaleString('es-ES',{maximumFractionDigits:d}); }
+function iso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function hoyStr(){ return iso(new Date()); }
+function addDays(s, n){ const d = new Date(s+'T12:00:00'); d.setDate(d.getDate()+n); return iso(d); }
+function diaCorto(s){ return new Date(s+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short', day:'numeric'}); }
+function diaLargo(s){ return new Date(s+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long', day:'numeric', month:'long'}); }
+function toMin(t){ if(!t) return 0; const [a,b] = String(t).split(':'); return (+a)*60 + (+b||0); }
+function minToClock(m){ m = ((Math.round(m) % 1440) + 1440) % 1440; return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
+function toast(msg, x){ const t=document.createElement('div'); const tipo = typeof x==='string' ? x : (x>=5000 ? 'error' : ''); t.className='toast'+(tipo?' '+tipo:''); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), typeof x==='number' ? x : 3200); }
+function err(e){ console.error(e); toast('Error: ' + (e?.message || e), 'error'); }
+function cajasTxt(piezas, ppc){ const c = piezas/ppc; return Number.isInteger(c) ? String(c) : fmt(c,1); }
+function openModal(html){ const m=$('#modal'); m.innerHTML='<div class="card">'+html+'</div>'; m.classList.remove('hidden'); return m; }
+function closeModal(){ $('#modal').classList.add('hidden'); $('#modal').innerHTML=''; }
+$('#modal').addEventListener('click', e => { if(e.target.id==='modal') closeModal(); });
+
+// ===================== ESTADO =====================
+const S = {
+  empresa:undefined, perfil:null, lineas:[], lineaMap:{}, productos:[], prodMap:{}, esc:{}, piezas:[], piezaMap:{},
+  cob:null, cobHasta:null, tab:null
+};
+const V = { fecha: hoyStr(), linea: null, items: [], timer:null, chan:null, autoHoy:true };
+
+// ===================== LOGIN (mismo flujo que Almacén) =====================
+// Operarios: nº de empleado (y crean su contraseña en el primer acceso).
+// Administradores: email. Pantallas de línea: usuario creado en «Usuarios».
+const L = { modo:'trabajador', paso:'numero', numero:'', nombre:'', error:'', cargando:false };
+function marca(){
+  const e = S.empresa;
+  return `<div class="login-brand">${e?.logo_url?`<img src="${h(e.logo_url)}" alt="logo">`:''}${e?.nombre?`<div class="empresa">${h(e.nombre)}</div>`:''}
+    <h1>Producción</h1><span class="sub">Programación y avance de líneas</span></div>`;
+}
+function pintarLogin(){
+  const err = L.error ? `<div class="error-box">${h(L.error)}</div>` : '';
+  const dis = L.cargando ? 'disabled' : '';
+  let body = '';
+  if(L.modo==='trabajador' && L.paso==='numero') body = `
+    <div class="field"><label>Número de empleado</label><input id="in-numero" inputmode="numeric" placeholder="Ej. 12" value="${h(L.numero)}" autofocus></div>
+    ${err}<button class="pri full" id="b-go" ${dis}>${L.cargando?'Comprobando…':'Continuar'}</button>
+    <div class="login-alt"><button id="m-linea">Pantalla de línea</button><button id="m-admin">Acceso administrador</button></div>`;
+  else if(L.modo==='trabajador' && L.paso==='crear') body = `
+    <div class="info-box">Hola ${h(L.nombre)}, es tu primer acceso. Crea una contraseña.</div>
+    <div class="field"><label>Nueva contraseña</label><input id="in-p1" type="password" placeholder="Mínimo 6 caracteres" autofocus></div>
+    <div class="field"><label>Repite la contraseña</label><input id="in-p2" type="password"></div>
+    ${err}<button class="amb full" id="b-go" ${dis}>${L.cargando?'Creando acceso…':'Crear acceso y entrar'}</button>
+    <div class="login-alt"><button id="m-volver">Volver</button></div>`;
+  else if(L.modo==='trabajador' && L.paso==='password') body = `
+    <div class="field"><label>Contraseña</label><input id="in-p" type="password" autofocus></div>
+    ${err}<button class="pri full" id="b-go" ${dis}>${L.cargando?'Entrando…':'Entrar'}</button>
+    <div class="hint">¿Olvidaste tu contraseña? Pide a un administrador que restablezca tu acceso.</div>
+    <div class="login-alt"><button id="m-volver">Volver</button></div>`;
+  else if(L.modo==='admin') body = `
+    <div class="field"><label>Email</label><input id="in-email" type="email" autofocus></div>
+    <div class="field"><label>Contraseña</label><input id="in-p" type="password"></div>
+    ${err}<button class="pri full" id="b-go" ${dis}>${L.cargando?'Entrando…':'Entrar'}</button>
+    <div class="login-alt"><button id="m-volver">Soy operario, volver</button></div>`;
+  else body = `
+    <div class="field"><label>Usuario de la pantalla</label><input id="in-user" placeholder="Ej. linea-te001" autocapitalize="off" autofocus></div>
+    <div class="field"><label>Contraseña</label><input id="in-p" type="password"></div>
+    ${err}<button class="pri full" id="b-go" ${dis}>${L.cargando?'Entrando…':'Entrar'}</button>
+    <div class="login-alt"><button id="m-volver">Soy operario, volver</button></div>`;
+  $('#login').innerHTML = `<div class="login-wrap"><div class="login-card">${marca()}${body}</div></div>`;
+  const on = (id, f) => { const el = document.getElementById(id); if(el) el.onclick = f; };
+  on('m-admin', () => { Object.assign(L, { modo:'admin', error:'' }); pintarLogin(); });
+  on('m-linea', () => { Object.assign(L, { modo:'linea', error:'' }); pintarLogin(); });
+  on('m-volver', () => { Object.assign(L, { modo:'trabajador', paso:'numero', error:'' }); pintarLogin(); });
+  on('b-go', accionLogin);
+  $('#login').querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if(e.key==='Enter') accionLogin(); }));
+}
+async function accionLogin(){
+  const v = id => (document.getElementById(id)?.value || '');
+  const fallo = msg => { L.cargando=false; L.error=msg; pintarLogin(); };
+  const entrar = async (email, pass, msg) => {
+    L.cargando=true; L.error=''; pintarLogin();
+    const { error } = await sb.auth.signInWithPassword({ email, password:pass });
+    if(error) return fallo(msg);
+    L.cargando=false; boot();
+  };
+  if(L.modo==='trabajador' && L.paso==='numero'){
+    const n = v('in-numero').trim(); L.numero = n;
+    if(!n) return fallo('Introduce tu número de empleado.');
+    L.cargando=true; L.error=''; pintarLogin();
+    let data, error;
+    try{ ({ data, error } = await sb.rpc('trabajador_estado', { p_numero_empleado:n })); }catch(e){ error = e; }
+    if(error) return fallo('No se pudo comprobar el número de empleado (' + (error.message || error) + '). Si el detalle dice «Failed to fetch», la página no llega a conectar con la base de datos: ábrela desde su dirección web o desde el archivo descargado, no desde la vista previa.');
+    if(!data?.existe) return fallo('Número de empleado no encontrado o inactivo.');
+    Object.assign(L, { cargando:false, nombre:data.nombre||'', paso: data.tiene_password ? 'password' : 'crear' }); pintarLogin();
+  } else if(L.modo==='trabajador' && L.paso==='password'){
+    if(!v('in-p')) return fallo('Introduce tu contraseña.');
+    entrar(`empleado-${L.numero}@epistock.local`, v('in-p'), 'Contraseña incorrecta.');
+  } else if(L.modo==='trabajador' && L.paso==='crear'){
+    const p1 = v('in-p1'), p2 = v('in-p2');
+    if(p1.length < 6) return fallo('La contraseña debe tener al menos 6 caracteres.');
+    if(p1 !== p2) return fallo('Las contraseñas no coinciden.');
+    L.cargando=true; L.error=''; pintarLogin();
+    const email = `empleado-${L.numero}@epistock.local`;
+    const { data, error } = await sb.auth.signUp({ email, password:p1 });
+    if(error) return fallo(error.message.includes('already') ? 'Ya existe una cuenta para este número de empleado.' : error.message);
+    const { error:vErr } = await sb.rpc('vincular_trabajador', { p_numero_empleado:L.numero });
+    if(vErr) return fallo('No se pudo vincular tu cuenta: ' + vErr.message);
+    if(!data.session){ const { error:e2 } = await sb.auth.signInWithPassword({ email, password:p1 }); if(e2) return fallo(e2.message); }
+    L.cargando=false; boot();
+  } else if(L.modo==='admin'){
+    const em = v('in-email').trim(); if(!em || !v('in-p')) return fallo('Introduce email y contraseña.');
+    entrar(em, v('in-p'), 'Credenciales incorrectas.');
+  } else {
+    const u = v('in-user').trim().toLowerCase(); if(!u || !v('in-p')) return fallo('Introduce usuario y contraseña.');
+    entrar(u.includes('@') ? u : `${u}@produccion.local`, v('in-p'), 'Usuario o contraseña incorrectos.');
+  }
+}
+$('#bLogout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+async function cargarEmpresa(){
+  try{ const { data } = await sb.from('empresa_config').select('*').eq('id',1).maybeSingle(); S.empresa = data || null; }catch(e){ S.empresa = null; }
+  $('#tLogo').innerHTML = S.empresa?.logo_url ? `<img src="${h(S.empresa.logo_url)}" alt="logo">` : '';
+  $('#tEmp').textContent = S.empresa?.nombre || '';
+}
+
+async function boot(){
+  if(S.empresa === undefined) await cargarEmpresa();
+  const { data:{ session } } = await sb.auth.getSession();
+  if(!session){ Object.assign(L, { modo:'trabajador', paso:'numero', error:'', cargando:false }); pintarLogin(); $('#login').classList.remove('hidden'); $('#app').classList.add('hidden'); return; }
+  const { data:perfil, error } = await sb.rpc('prod_mi_perfil');
+  if(error) return err(error);
+  S.perfil = perfil;
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  if(!perfil.acceso){
+    $('#main').innerHTML = '<div class="card"><h2>Sin acceso</h2><p class="mut">Tu usuario no tiene permisos en Producción. Pide a un administrador que te dé acceso.</p></div>';
+    $('#uName').textContent = perfil.nombre || ''; $('#tabs').classList.add('hidden'); return;
+  }
+  $('#uName').textContent = perfil.admin ? (perfil.nombre ? perfil.nombre + ' · Administrador' : 'Administrador') : (perfil.nombre || '') + (perfil.tipo==='responsable' ? ' · Responsable' : ' · Visor');
+  await cargarMaestros();
+  montarTabs();
+}
+
+async function cargarMaestros(){
+  const [l, p, e, pz] = await Promise.all([
+    sb.from('prod_lineas').select('*').order('orden').order('codigo'),
+    sb.from('prod_productos').select('*').order('referencia'),
+    sb.from('prod_escandallo').select('*'),
+    sb.from('alm_stock_referencias').select('id,referencia,descripcion,activo').order('referencia'),
+  ]);
+  for(const r of [l,p,e,pz]) if(r.error) return err(r.error);
+  S.lineas = l.data; S.lineaMap = Object.fromEntries(l.data.map(x=>[x.id,x]));
+  S.productos = p.data; S.prodMap = Object.fromEntries(p.data.map(x=>[x.id,x]));
+  S.esc = {}; e.data.forEach(x => (S.esc[x.producto_id] ??= []).push(x));
+  S.piezas = pz.data; S.piezaMap = Object.fromEntries(pz.data.map(x=>[x.id,x]));
+}
+
+// ===================== PESTAÑAS =====================
+const TABS = [
+  { id:'visor', t:'Visor de línea', ok: () => true },
+  { id:'stock', t:'Stock', ok: () => S.perfil.ver_stock },
+  { id:'prog',  t:'Programación', ok: () => S.perfil.admin },
+  { id:'prod',  t:'Productos y escandallo', ok: () => S.perfil.admin },
+  { id:'lin',   t:'Líneas', ok: () => S.perfil.admin },
+  { id:'usr',   t:'Usuarios', ok: () => S.perfil.admin },
+];
+function montarTabs(){
+  const vis = TABS.filter(t => t.ok());
+  $('#tabs').innerHTML = vis.map(t => `<button data-t="${t.id}">${t.t}</button>`).join('');
+  $('#tabs').classList.toggle('hidden', vis.length < 2);
+  $('#tabs').querySelectorAll('button').forEach(b => b.onclick = () => irA(b.dataset.t));
+  const ult = localStorage.getItem('prod_tab');
+  irA(vis.find(t=>t.id===ult) ? ult : 'visor');
+}
+function irA(id){
+  S.tab = id; try{ localStorage.setItem('prod_tab', id); }catch(e){}
+  $('#tabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t===id));
+  pararVisor();
+  document.body.classList.toggle('kiosk', id==='visor');
+  ({ visor:vVisor, stock:vStock, prog:vProg, prod:vProd, lin:vLin, usr:vUsr })[id]();
+}
+
+// ===================== CÁLCULO DEL AVANCE ESTIMADO =====================
+// Tramos productivos de la jornada (inicio→fin menos pausas), en minutos desde las 00:00
+function segmentos(linea){
+  let a = toMin(linea.hora_inicio), b = toMin(linea.hora_fin); if(b <= a) b += 1440;
+  const ps = (linea.pausas||[]).map(p => { let s=toMin(p.inicio), e=toMin(p.fin); if(s<a) s+=1440; if(e<s) e+=1440; return [s,e]; })
+    .filter(p => p[1]>p[0]).sort((x,y)=>x[0]-y[0]);
+  const segs=[]; let cur=a;
+  for(const [s,e] of ps){ if(e<=cur || s>=b) continue; if(s>cur) segs.push([cur, Math.min(s,b)]); cur = Math.max(cur,e); }
+  if(cur<b) segs.push([cur,b]);
+  return segs;
+}
+function offsetToClock(segs, off){
+  for(const [s,e] of segs){ const L=e-s; if(off<=L) return s+off; off-=L; }
+  const last = segs[segs.length-1]; return last ? last[1] + off : 0;
+}
+function minutosTranscurridos(segs, fecha){
+  const total = segs.reduce((t,[s,e])=>t+e-s, 0), hoy = hoyStr();
+  if(fecha < hoy) return total; if(fecha > hoy) return 0;
+  const d = new Date(); let m = d.getHours()*60 + d.getMinutes() + d.getSeconds()/60;
+  if(segs.length && segs[segs.length-1][1] > 1440 && m < segs[0][0]) m += 1440;
+  let E=0; for(const [s,e] of segs) E += Math.max(0, Math.min(m,e) - s);
+  return E;
+}
+// Reparte la jornada entre las referencias en su orden: las que tienen cadencia (piezas/h) ocupan su tiempo real;
+// el tiempo restante se reparte entre las demás en proporción a su cantidad.
+function calcPlan(linea, items, fecha){
+  const segs = segmentos(linea), total = segs.reduce((t,[s,e])=>t+e-s, 0), E = minutosTranscurridos(segs, fecha);
+  let known=0, unkQty=0;
+  items.forEach(it => { const p = S.prodMap[it.producto_id]; it._cad = p?.cadencia_ph ? Number(p.cadencia_ph) : null;
+    if(it._cad){ it._dur = it.cantidad/it._cad*60; known += it._dur; } else unkQty += it.cantidad; });
+  const rest = Math.max(total-known, 0);
+  items.forEach(it => { if(!it._cad) it._dur = unkQty ? rest*it.cantidad/unkQty : 0; });
+  let t=0, exp=0, real=0, plan=0;
+  items.forEach(it => {
+    it._start=t; it._end=t+it._dur; t=it._end;
+    const frac = it._dur>0 ? clamp((E-it._start)/it._dur, 0, 1) : (E>0 && E>=it._start ? 1 : 0);
+    it._planCaj = it.cantidad/it.piezas_por_caja;
+    it._expCaj = it._planCaj*frac;
+    it._realCaj = (it.prod_avance||[]).reduce((a,x)=>a+Number(x.cajas), 0);
+    it._hIni = offsetToClock(segs, it._start); it._hFin = offsetToClock(segs, it._end);
+    exp+=it._expCaj; real+=it._realCaj; plan+=it._planCaj;
+  });
+  return { segs, total, E, exp, real, plan, sobrecarga: known > total + 1, minutosCadencia: known, todasConCadencia: items.length>0 && !unkQty };
+}
+function estadoDif(dif, plan){
+  if(dif >= -0.5) return 'ok';
+  return (-dif) <= Math.max(1, plan*0.05) ? 'warn' : 'bad';
+}
+
+// ===================== COBERTURA DE STOCK =====================
+// Stock de partida = último recuento (ya descuenta la programación de ese día).
+// Se descuenta la programación desde el día siguiente al recuento.
+async function cargarCobertura(hasta){
+  if(!S.perfil.ver_stock) return null;
+  if(S.cob && S.cobHasta >= hasta && S.cobT > Date.now()-60000) return S.cob;
+  const { data, error } = await sb.rpc('prod_datos_stock', { p_hasta: hasta });
+  if(error){ err(error); return null; }
+  const cons = {}; data.consumos.forEach(c => (cons[c.pieza_id] ??= {})[c.fecha] = Number(c.consumo));
+  const hoy = hoyStr(), res = {};
+  data.piezas.forEach(p => {
+    const r = { ...p, stock: p.stock==null ? null : Number(p.stock), dias:{}, rotura:null, consumoTotal:0, previo:0 };
+    const c = cons[p.id] || {};
+    let run = r.stock ?? 0;
+    const ini = p.fecha_recuento ? addDays(p.fecha_recuento, 1) : hoy;
+    for(let d=ini; d<=hasta; d=addDays(d,1)){
+      const x = c[d] || 0; run -= x; r.dias[d] = { consumo:x, restante:run }; r.consumoTotal += x;
+      if(d < hoy) r.previo += x;
+      if(run < 0 && !r.rotura && r.stock!=null) r.rotura = d;
+    }
+    r.final = run; res[p.id] = r;
+  });
+  S.cob = res; S.cobHasta = hasta; S.cobT = Date.now();
+  return res;
+}
+function textoCobertura(c){
+  if(!c) return '';
+  if(c.stock==null) return '<span class="tag warn">Sin recuento</span>';
+  if(c.rotura) return `<span class="tag bad">Rotura ${h(diaCorto(c.rotura))}</span>`;
+  return '<span class="tag ok">Cubre</span>';
+}
+
+// ===================== VISOR =====================
+function pararVisor(){ if(V.timer){ clearInterval(V.timer); V.timer=null; } if(V.chan){ sb.removeChannel(V.chan); V.chan=null; } }
+let wakeLock=null;
+async function pedirWakeLock(){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && S.tab==='visor') pedirWakeLock(); });
+
+function vVisor(){
+  const fija = S.perfil.linea_id && !S.perfil.admin;
+  const activas = S.lineas.filter(l=>l.activo);
+  if(!V.linea || !S.lineaMap[V.linea]) V.linea = fija ? S.perfil.linea_id : (localStorage.getItem('prod_linea') || activas[0]?.id);
+  if(!S.lineaMap[V.linea]) V.linea = activas[0]?.id;
+  const kiosko = S.perfil.tipo==='visor' && !S.perfil.admin;
+  $('#main').innerHTML = `
+  <div class="vz">
+    <div class="vhead">
+      <div><div class="vtitle" id="vTit"></div><div class="vsub" id="vSub"></div></div>
+      <div class="vclock" id="vClock"></div>
+    </div>
+    <div class="vtools" style="margin-bottom:14px">
+      ${fija ? '' : `<select id="vLinea">${activas.map(l=>`<option value="${l.id}">${h(l.nombre)}</option>`).join('')}</select>`}
+      ${kiosko ? '' : `<button id="vPrev" class="sm">◀</button><input type="date" id="vFecha"><button id="vNext" class="sm">▶</button><button id="vHoy" class="sm">Hoy</button>`}
+      <button id="vFull" class="sm">Pantalla completa</button>
+    </div>
+    <div id="vBody"><div class="spinner"></div></div>
+  </div>`;
+  if(!V.linea){ $('#vBody').innerHTML = '<p class="vsub">No hay líneas creadas. Un administrador debe darlas de alta en «Líneas».</p>'; return; }
+  if(!fija){ $('#vLinea').value = V.linea; $('#vLinea').onchange = e => { V.linea=e.target.value; try{localStorage.setItem('prod_linea',V.linea)}catch(_){} cargarVisor(); }; }
+  if(!kiosko){
+    const setF = f => { V.fecha=f; V.autoHoy = (f===hoyStr()); $('#vFecha').value=f; cargarVisor(); };
+    $('#vFecha').value = V.fecha; $('#vFecha').onchange = e => setF(e.target.value);
+    $('#vPrev').onclick = () => setF(addDays(V.fecha,-1)); $('#vNext').onclick = () => setF(addDays(V.fecha,1)); $('#vHoy').onclick = () => setF(hoyStr());
+  } else { V.fecha = hoyStr(); V.autoHoy = true; }
+  $('#vFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+  pedirWakeLock();
+  cargarVisor();
+  let tick = 0;
+  V.timer = setInterval(() => {
+    tick++;
+    if(V.autoHoy && V.fecha !== hoyStr()){ V.fecha = hoyStr(); if($('#vFecha')) $('#vFecha').value=V.fecha; cargarVisor(); return; }
+    if(tick % 4 === 0) cargarVisor(); else pintarVisor();   // recarga datos cada 60 s, recalcula cada 15 s
+  }, 15000);
+  V.chan = sb.channel('prod-visor')
+    .on('postgres_changes', { event:'*', schema:'public', table:'prod_avance' }, () => cargarVisorDebounced())
+    .on('postgres_changes', { event:'*', schema:'public', table:'prod_programacion' }, () => cargarVisorDebounced())
+    .subscribe();
+  relojVisor();
+}
+function relojVisor(){
+  const c = $('#vClock'); if(!c) return;
+  c.textContent = new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  setTimeout(relojVisor, 1000*(60-new Date().getSeconds()));
+}
+let _deb=null; function cargarVisorDebounced(){ clearTimeout(_deb); _deb=setTimeout(cargarVisor, 600); }
+
+async function cargarVisor(){
+  if(S.tab!=='visor' || !V.linea) return;
+  const { data, error } = await sb.from('prod_programacion')
+    .select('*, prod_avance(id,cajas,registrado_por,created_at)')
+    .eq('fecha', V.fecha).eq('linea_id', V.linea).order('orden').order('created_at');
+  if(error) return err(error);
+  V.items = data;
+  if(S.perfil.ver_stock) await cargarCobertura(addDays(hoyStr(), 14));
+  pintarVisor();
+}
+
+function pintarVisor(){
+  const body = $('#vBody'); if(!body) return;
+  const linea = S.lineaMap[V.linea]; const items = V.items;
+  $('#vTit').textContent = linea.nombre;
+  $('#vSub').textContent = diaLargo(V.fecha) + ` · Jornada ${String(linea.hora_inicio).slice(0,5)}–${String(linea.hora_fin).slice(0,5)}`;
+  if(!items.length){ body.innerHTML = '<div class="now"><div class="desc">No hay producción programada para este día en esta línea.</div></div>'; return; }
+  const P = calcPlan(linea, items, V.fecha);
+  const dif = P.real - P.exp, est = estadoDif(dif, P.plan);
+  const pct = P.plan ? clamp(P.real/P.plan*100, 0, 100) : 0, pctE = P.plan ? clamp(P.exp/P.plan*100, 0, 100) : 0;
+  const puede = S.perfil.registrar;
+  let cur = items.find(i=>i.estado==='en_curso') || items.find(i=>i.estado!=='terminado');
+  const escHtml = (it, grande) => {
+    const e = S.esc[it.producto_id] || [];
+    if(!e.length) return grande ? '<p class="vsub">Este producto no tiene escandallo definido.</p>' : '';
+    const faltan = Math.max(0, it.cantidad - it._realCaj*it.piezas_por_caja);
+    if(!grande) return '<div class="esc">'+e.map(x=>{ const pz=S.piezaMap[x.pieza_id]; return `<span>${h(pz?.referencia)} ×${fmt(x.cantidad,3)}</span>`; }).join('')+'</div>';
+    return `<table><thead><tr><th>Pieza virgen</th><th>Descripción</th><th>Por unidad</th><th>Total jornada</th><th>Pendiente</th>${S.perfil.ver_stock?'<th>Stock</th>':''}</tr></thead><tbody>`+
+      e.map(x=>{ const pz=S.piezaMap[x.pieza_id]; const c=S.cob?.[x.pieza_id];
+        return `<tr><td><b>${h(pz?.referencia)}</b></td><td>${h(pz?.descripcion)}</td><td>${fmt(x.cantidad,3)}</td><td>${fmt(it.cantidad*x.cantidad,0)}</td><td>${fmt(faltan*x.cantidad,0)}</td>${S.perfil.ver_stock?`<td>${c?.stock!=null?fmt(c.stock,0)+' ':''}${textoCobertura(c)}</td>`:''}</tr>`; }).join('')+'</tbody></table>';
+  };
+  const regHtml = it => !puede ? '' : `
+    <div class="regbox" style="margin-top:12px">
+      <button class="amb big" data-add="${it.id}" data-n="1">+1 caja</button>
+      <input type="number" step="0.5" min="0" placeholder="cajas" id="n_${it.id}" style="width:90px">
+      <button data-addn="${it.id}">Añadir</button>
+      <button data-undo="${it.id}" class="sm">Deshacer último</button>
+      <select data-est="${it.id}">${['pendiente','en_curso','terminado'].map(s=>`<option value="${s}" ${it.estado===s?'selected':''}>${s==='en_curso'?'En curso':s[0].toUpperCase()+s.slice(1)}</option>`).join('')}</select>
+    </div>`;
+  const tagEstado = it => {
+    if(it.estado==='terminado') return '<span class="tag ok">Terminado</span>';
+    const d = it._realCaj - it._expCaj, s = estadoDif(d, it._planCaj);
+    if(it.estado==='pendiente' && it._expCaj<0.01) return '<span class="tag">Pendiente</span>';
+    return `<span class="tag ${s}">${d>=0?'+':''}${fmt(d,1)} cajas</span>`;
+  };
+  body.innerHTML = `
+    <div class="kpis">
+      <div class="kpi ${est}"><div class="l">Cajas hechas</div><div class="v">${fmt(P.real,1)}</div></div>
+      <div class="kpi"><div class="l">Deberíamos llevar</div><div class="v">${fmt(P.exp,1)}</div></div>
+      <div class="kpi ${est}"><div class="l">${dif>=0?'Adelanto':'Retraso'}</div><div class="v">${dif>=0?'+':''}${fmt(dif,1)}</div></div>
+      <div class="kpi"><div class="l">Plan del día</div><div class="v">${fmt(P.plan,1)}</div></div>
+    </div>
+    <div class="pbar"><div class="fill" style="width:${pct}%"></div><div class="exp" style="left:calc(${pctE}% - 2px)" title="Donde deberíamos estar"></div>
+      <div class="txt">${fmt(pct,0)} % hecho · la marca blanca indica dónde deberíamos estar (${fmt(pctE,0)} %)</div></div>
+    ${P.sobrecarga ? '<p class="vsub" style="color:#f2c14e">⚠ Con las cadencias definidas, la programación supera la duración de la jornada.</p>' : ''}
+    ${cur ? `<div class="now">
+      <div class="vsub">AHORA EN PRODUCCIÓN · previsto ${minToClock(cur._hIni)}–${minToClock(cur._hFin)}</div>
+      <div class="ref">${h(S.prodMap[cur.producto_id]?.referencia)}</div>
+      <div class="desc">${h(S.prodMap[cur.producto_id]?.descripcion)}</div>
+      <div class="meta">
+        <div>Cantidad <b>${fmt(cur.cantidad,0)}</b> pzs</div>
+        <div>Cajas <b>${fmt(cur._realCaj,1)} / ${cajasTxt(cur.cantidad,cur.piezas_por_caja)}</b></div>
+        <div>Deberían ser <b>${fmt(cur._expCaj,1)}</b></div>
+        <div>${cur.piezas_por_caja} pzs/caja</div>
+        ${cur.notas ? `<div>📝 ${h(cur.notas)}</div>` : ''}
+      </div>
+      ${escHtml(cur, true)}
+      ${regHtml(cur)}
+    </div>` : '<div class="now"><div class="ref">✔ Programación del día completada</div></div>'}
+    <table>
+      <thead><tr><th>#</th><th>Referencia</th><th>Piezas</th><th>Cajas hechas / plan</th><th>Previsto</th><th>Estado</th></tr></thead>
+      <tbody>${items.map((it,i)=>`
+        <tr class="${it===cur?'cur':''} ${it.estado==='terminado'?'done':''}">
+          <td>${i+1}</td>
+          <td><b>${h(S.prodMap[it.producto_id]?.referencia)}</b> <span class="vsub">${h(S.prodMap[it.producto_id]?.descripcion)}</span>${escHtml(it,false)}${it.notas?`<div class="vsub">📝 ${h(it.notas)}</div>`:''}</td>
+          <td>${fmt(it.cantidad,0)}</td>
+          <td><b>${fmt(it._realCaj,1)}</b> / ${cajasTxt(it.cantidad,it.piezas_por_caja)}</td>
+          <td>${minToClock(it._hIni)}–${minToClock(it._hFin)}</td>
+          <td>${tagEstado(it)} ${puede && it!==cur ? `<button class="sm" data-cur="${it.id}">Empezar</button>`:''}</td>
+        </tr>`).join('')}</tbody>
+    </table>`;
+  if(puede) enlazarRegistro(body);
+}
+
+function enlazarRegistro(body){
+  const it = id => V.items.find(x=>x.id===id);
+  const nombre = S.perfil.nombre || '';
+  const add = async (id, n) => {
+    if(!(n>0)) return toast('Indica un número de cajas');
+    const { data:{ user } } = await sb.auth.getUser();
+    const { error } = await sb.from('prod_avance').insert({ programacion_id:id, cajas:n, registrado_por:user.id, nombre });
+    if(error) return err(error);
+    const x = it(id); const tot = x._realCaj + n;
+    if(tot >= x._planCaj - 0.001) await sb.rpc('prod_marcar_estado', { p_id:id, p_estado:'terminado' });
+    else if(x.estado==='pendiente') await sb.rpc('prod_marcar_estado', { p_id:id, p_estado:'en_curso' });
+    cargarVisor();
+  };
+  body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => add(b.dataset.add, Number(b.dataset.n)));
+  body.querySelectorAll('[data-addn]').forEach(b => b.onclick = () => add(b.dataset.addn, Number($('#n_'+b.dataset.addn).value)));
+  body.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
+    const { data:{ user } } = await sb.auth.getUser();
+    const mios = (it(b.dataset.undo).prod_avance||[]).filter(a => S.perfil.admin || a.registrado_por===user.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
+    if(!mios.length) return toast('No hay registros tuyos que deshacer');
+    const { error } = await sb.from('prod_avance').delete().eq('id', mios[0].id);
+    if(error) return err(error);
+    const x = it(b.dataset.undo);
+    if(x.estado==='terminado') await sb.rpc('prod_marcar_estado', { p_id:x.id, p_estado:'en_curso' });
+    toast(`Deshecho: ${fmt(mios[0].cajas,1)} cajas`); cargarVisor();
+  });
+  body.querySelectorAll('[data-est]').forEach(s => s.onchange = async () => {
+    const { error } = await sb.rpc('prod_marcar_estado', { p_id:s.dataset.est, p_estado:s.value }); if(error) return err(error); cargarVisor();
+  });
+  body.querySelectorAll('[data-cur]').forEach(b => b.onclick = async () => {
+    for(const x of V.items) if(x.estado==='en_curso' && x.id!==b.dataset.cur) await sb.rpc('prod_marcar_estado', { p_id:x.id, p_estado:'pendiente' });
+    const { error } = await sb.rpc('prod_marcar_estado', { p_id:b.dataset.cur, p_estado:'en_curso' }); if(error) return err(error); cargarVisor();
+  });
+}
+
+// ===================== STOCK =====================
+async function vStock(){
+  const dias = Number(localStorage.getItem('prod_stk_dias') || 7);
+  $('#main').innerHTML = `<div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0" class="grow">Cobertura de piezas virgen</h2>
+      <label style="margin:0">Horizonte</label>
+      <select id="sDias">${[7,14,21].map(d=>`<option ${d===dias?'selected':''} value="${d}">${d} días</option>`).join('')}</select>
+      <label style="margin:0"><input type="checkbox" id="sTodas"> Ver también piezas sin consumo</label>
+      <button id="sXls" class="sm">Exportar Excel</button>
+    </div>
+    <p class="mut" style="margin-top:0">Parte del último recuento de cada pieza (que ya incluye lo consumido ese día) y descuenta, según el escandallo, la programación desde el día siguiente al recuento. Cada celda muestra el stock que quedaría al final del día y, debajo, el consumo de ese día.</p>
+    <div id="sBody" class="scroll"><div class="spinner"></div></div></div>`;
+  $('#sDias').onchange = e => { localStorage.setItem('prod_stk_dias', e.target.value); vStock(); };
+  $('#sTodas').onchange = pintar;
+  const hoy = hoyStr(), hasta = addDays(hoy, dias-1);
+  S.cob = null;
+  const cob = await cargarCobertura(hasta); if(!cob) return;
+  const diasArr = []; for(let d=hoy; d<=hasta; d=addDays(d,1)) diasArr.push(d);
+  let filas = [];
+  function pintar(){
+    const todas = $('#sTodas').checked;
+    filas = Object.values(cob).filter(c => todas || c.consumoTotal>0)
+      .sort((a,b) => (a.rotura||'9999').localeCompare(b.rotura||'9999') || a.referencia.localeCompare(b.referencia));
+    if(!filas.length){ $('#sBody').innerHTML = '<p class="mut">No hay consumos programados en este horizonte. Revisa que haya programación y que los productos tengan escandallo.</p>'; return; }
+    $('#sBody').innerHTML = `<table class="stk"><thead><tr>
+      <th>Pieza</th><th class="num">Recuento</th><th class="num">Consumo<br>antes de hoy</th>
+      ${diasArr.map(d=>`<th class="num">${h(diaCorto(d))}</th>`).join('')}<th>Cobertura</th><th class="num">Falta para<br>el horizonte</th></tr></thead><tbody>
+      ${filas.map(c => {
+        let ant = c.stock==null ? null : c.stock - c.previo;
+        return `<tr><td><b>${h(c.referencia)}</b><small>${h(c.descripcion)}</small></td>
+          <td class="num">${c.stock==null?'<span class="tag warn">Sin recuento</span>':fmt(c.stock,0)+`<small>${h(diaCorto(c.fecha_recuento))}</small>`}</td>
+          <td class="num">${fmt(c.previo,0)}</td>
+          ${diasArr.map(d => { const x = c.dias[d];
+            if(c.stock==null) return `<td class="num">–${x?.consumo?`<small>−${fmt(x.consumo,0)}</small>`:''}</td>`;
+            const rest = x ? x.restante : ant; if(x) ant = x.restante;
+            const cls = rest<0 ? 'neg' : (x && x.consumo>0 && rest < x.consumo ? 'low' : '');
+            return `<td class="num ${cls}">${fmt(rest,0)}${x?.consumo?`<small>−${fmt(x.consumo,0)}</small>`:''}</td>`; }).join('')}
+          <td>${c.stock==null ? '<span class="tag warn">Sin recuento</span>' : c.rotura ? `<span class="tag bad">Llega hasta ${h(diaCorto(addDays(c.rotura,-1)))}</span>` : '<span class="tag ok">Cubre el horizonte</span>'}</td>
+          <td class="num">${c.final<0 && c.stock!=null ? fmt(-c.final,0) : ''}</td></tr>`; }).join('')}
+      </tbody></table>`;
+  }
+  pintar();
+  $('#sXls').onclick = () => {
+    const rows = filas.map(c => { const o = { 'Pieza':c.referencia, 'Descripción':c.descripcion, 'Stock recuento':c.stock, 'Fecha recuento':c.fecha_recuento, 'Consumo antes de hoy':c.previo };
+      diasArr.forEach(d => o['Fin ' + d] = c.dias[d]?.restante ?? null);
+      o['Rotura'] = c.rotura || ''; o['Falta para el horizonte'] = c.final<0 ? -c.final : 0; return o; });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Cobertura');
+    XLSX.writeFile(wb, `cobertura_stock_${hoy}.xlsx`);
+  };
+}
+
+// ===================== PROGRAMACIÓN (admin) =====================
+let PG = { fecha: addDays(hoyStr(), 1) };
+async function vProg(){
+  $('#main').innerHTML = `<div class="card"><div class="row">
+      <h2 style="margin:0" class="grow">Programación diaria</h2>
+      <button id="pPrev">◀</button><input type="date" id="pFecha"><button id="pNext">▶</button>
+      <button id="pCopiar">Copiar de otro día…</button></div>
+      <p class="mut" id="pDia" style="margin:8px 0 0"></p></div>
+    <datalist id="dlProd">${S.productos.filter(p=>p.activo).map(p=>`<option value="${h(p.referencia)}">${h(p.descripcion||'')}</option>`).join('')}</datalist>
+    <div id="pBody"><div class="spinner"></div></div>`;
+  const setF = f => { PG.fecha=f; $('#pFecha').value=f; cargar(); };
+  $('#pFecha').value = PG.fecha; $('#pFecha').onchange = e => setF(e.target.value);
+  $('#pPrev').onclick = () => setF(addDays(PG.fecha,-1)); $('#pNext').onclick = () => setF(addDays(PG.fecha,1));
+  $('#pCopiar').onclick = copiarDia;
+  async function cargar(){
+    $('#pDia').textContent = diaLargo(PG.fecha);
+    const { data, error } = await sb.from('prod_programacion').select('*, prod_avance(cajas)').eq('fecha', PG.fecha).order('orden').order('created_at');
+    if(error) return err(error);
+    S.cob = null;
+    const cob = await cargarCobertura(PG.fecha > addDays(hoyStr(),7) ? PG.fecha : addDays(hoyStr(),7));
+    const activas = S.lineas.filter(l=>l.activo || data.some(d=>d.linea_id===l.id));
+    if(!activas.length){ $('#pBody').innerHTML = '<div class="card">Primero crea las líneas en la pestaña «Líneas».</div>'; return; }
+    $('#pBody').innerHTML = activas.map(l => {
+      const its = data.filter(d=>d.linea_id===l.id); const P = calcPlan(l, its, PG.fecha);
+      return `<div class="card plin"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">${h(l.nombre)}</h3>
+        <span class="mut">Jornada ${String(l.hora_inicio).slice(0,5)}–${String(l.hora_fin).slice(0,5)} · ${fmt(P.total/60,1)} h productivas · ${fmt(P.plan,1)} cajas</span>
+        ${P.todasConCadencia ? `<span class="tag ${P.sobrecarga?'bad':'ok'}">Carga ${fmt(P.minutosCadencia/P.total*100,0)} %</span>` : ''}</div>
+        <table><thead><tr><th></th><th>Referencia</th><th>Piezas</th><th>Cajas</th><th>Previsto</th><th>Notas</th><th>Avance</th><th></th></tr></thead><tbody>
+        ${its.map((it,i) => { const p=S.prodMap[it.producto_id];
+          const roturas = cob ? (S.esc[it.producto_id]||[]).map(e=>cob[e.pieza_id]).filter(c=>c && (c.stock==null || (c.rotura && c.rotura<=it.fecha))) : [];
+          const sinEsc = !(S.esc[it.producto_id]||[]).length;
+          return `<tr class="pitem" data-id="${it.id}">
+            <td style="white-space:nowrap"><button class="sm" data-up ${i===0?'disabled':''}>▲</button><button class="sm" data-down ${i===its.length-1?'disabled':''}>▼</button></td>
+            <td><b>${h(p?.referencia)}</b> <span class="mut">${h(p?.descripcion)}</span>
+              ${sinEsc?'<div class="flag">Sin escandallo</div>':''}
+              ${roturas.length?'<div class="flag">⚠ Stock insuficiente: '+roturas.map(c=>h(c.referencia)+(c.stock==null?' (sin recuento)':'')).join(', ')+'</div>':''}</td>
+            <td><input type="number" min="1" value="${it.cantidad}" data-pzs></td>
+            <td><input type="number" min="0" step="0.5" value="${+(it.cantidad/it.piezas_por_caja).toFixed(2)}" data-caj><div class="mut" style="font-size:11px">${it.piezas_por_caja} pzs/caja</div></td>
+            <td class="mut" style="white-space:nowrap">${minToClock(it._hIni)}–${minToClock(it._hFin)}${it._cad?'':'<div style="font-size:11px">sin cadencia</div>'}</td>
+            <td><input value="${h(it.notas||'')}" data-notas placeholder="—" style="width:140px"></td>
+            <td>${fmt(it._realCaj,1)} cajas<br><span class="tag">${it.estado.replace('_',' ')}</span></td>
+            <td><button class="sm dang" data-del>✕</button></td></tr>`; }).join('')}
+        <tr><td></td><td><input list="dlProd" placeholder="Referencia de producto…" data-newref style="width:100%"></td>
+          <td><input type="number" min="1" placeholder="piezas" data-newpzs></td>
+          <td><input type="number" min="0" step="0.5" placeholder="cajas" data-newcaj></td>
+          <td colspan="4"><button class="amb sm" data-add="${l.id}">Añadir</button></td></tr>
+        </tbody></table></div>`;
+    }).join('');
+    enlazar(data);
+  }
+  function enlazar(data){
+    const byId = id => data.find(d=>d.id===id);
+    $('#pBody').querySelectorAll('tr.pitem').forEach(tr => {
+      const it = byId(tr.dataset.id);
+      const upd = async (patch) => { const { error } = await sb.from('prod_programacion').update(patch).eq('id', it.id); if(error) return err(error); cargar(); };
+      tr.querySelector('[data-pzs]').onchange = e => { const v=Math.round(+e.target.value); if(v>0) upd({ cantidad:v }); };
+      tr.querySelector('[data-caj]').onchange = e => { const v=Math.round(+e.target.value*it.piezas_por_caja); if(v>0) upd({ cantidad:v }); };
+      tr.querySelector('[data-notas]').onchange = e => upd({ notas: e.target.value || null });
+      tr.querySelector('[data-del]').onclick = async () => {
+        if(!confirm(((it.prod_avance||[]).length ? 'Esta línea ya tiene avance registrado. ' : '') + '¿Eliminar de la programación?')) return;
+        const { error } = await sb.from('prod_programacion').delete().eq('id', it.id); if(error) return err(error); cargar(); };
+      const mover = async dir => {
+        const lst = data.filter(d=>d.linea_id===it.linea_id); const i = lst.indexOf(it), j = i+dir; if(j<0||j>=lst.length) return;
+        [lst[i], lst[j]] = [lst[j], lst[i]];
+        const res = await Promise.all(lst.map((x,k)=>sb.from('prod_programacion').update({ orden:k+1 }).eq('id', x.id)));
+        const e = res.find(r=>r.error); if(e) return err(e.error); cargar(); };
+      tr.querySelector('[data-up]').onclick = () => mover(-1);
+      tr.querySelector('[data-down]').onclick = () => mover(1);
+    });
+    $('#pBody').querySelectorAll('[data-add]').forEach(b => {
+      const tr = b.closest('tr'), ref = tr.querySelector('[data-newref]'), pz = tr.querySelector('[data-newpzs]'), cj = tr.querySelector('[data-newcaj]');
+      const prod = () => S.productos.find(p => p.referencia.toLowerCase() === ref.value.trim().toLowerCase());
+      pz.oninput = () => { const p=prod(); if(p && pz.value) cj.value = +(pz.value/p.piezas_por_caja).toFixed(2); };
+      cj.oninput = () => { const p=prod(); if(p && cj.value) pz.value = Math.round(cj.value*p.piezas_por_caja); };
+      ref.onchange = () => { const p=prod(); if(p && cj.value) pz.value = Math.round(cj.value*p.piezas_por_caja); };
+      b.onclick = async () => {
+        const p = prod(); if(!p) return toast('Referencia no encontrada en Productos');
+        const cant = Math.round(+pz.value); if(!(cant>0)) return toast('Indica piezas o cajas');
+        const lst = data.filter(d=>d.linea_id===b.dataset.add);
+        const { error } = await sb.from('prod_programacion').insert({ fecha:PG.fecha, linea_id:b.dataset.add, producto_id:p.id, cantidad:cant, piezas_por_caja:p.piezas_por_caja, orden: lst.length ? Math.max(...lst.map(x=>x.orden))+1 : 1 });
+        if(error) return err(error); cargar();
+      };
+    });
+  }
+  async function copiarDia(){
+    const m = openModal(`<h2>Copiar programación</h2><p class="mut">Se añadirán al ${h(diaLargo(PG.fecha))} las referencias programadas el día que elijas (sin el avance).</p>
+      <div class="row"><input type="date" id="cDe" value="${addDays(PG.fecha,-1)}"><button class="pri" id="cOk">Copiar</button><button id="cNo">Cancelar</button></div>`);
+    m.querySelector('#cNo').onclick = closeModal;
+    m.querySelector('#cOk').onclick = async () => {
+      const de = m.querySelector('#cDe').value;
+      const { data, error } = await sb.from('prod_programacion').select('linea_id,producto_id,orden,cantidad,piezas_por_caja,notas').eq('fecha', de);
+      if(error) return err(error); if(!data.length) return toast('Ese día no tiene programación');
+      const { data:act } = await sb.from('prod_programacion').select('linea_id,orden').eq('fecha', PG.fecha);
+      const base = {}; (act||[]).forEach(x => base[x.linea_id] = Math.max(base[x.linea_id]||0, x.orden));
+      const rows = data.map(x => ({ ...x, fecha:PG.fecha, orden: (base[x.linea_id]||0) + x.orden }));
+      const { error:e2 } = await sb.from('prod_programacion').insert(rows); if(e2) return err(e2);
+      closeModal(); toast(`${rows.length} líneas copiadas`,'success'); cargar();
+    };
+  }
+  cargar();
+}
+
+// ===================== PRODUCTOS Y ESCANDALLO (admin) =====================
+function vProd(){
+  $('#main').innerHTML = `<div class="card"><div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0" class="grow">Productos terminados</h2>
+      <input id="qProd" placeholder="Buscar referencia, descripción o cliente…" style="width:280px">
+      <label style="margin:0"><input type="checkbox" id="qInact"> Ver inactivos</label>
+      <button id="bPlant" class="sm">Descargar plantilla Excel</button>
+      <label class="sm" style="margin:0"><button class="sm" id="bImpBtn">Importar Excel…</button><input type="file" id="bImp" accept=".xlsx,.xls,.csv" class="hidden"></label>
+      <button class="amb sm" id="bNuevo">+ Nuevo producto</button></div>
+      <div id="prBody" class="scroll"></div></div>`;
+  const pintar = () => {
+    const q = $('#qProd').value.toLowerCase(), inact = $('#qInact').checked;
+    const lst = S.productos.filter(p => (inact || p.activo) && (!q || [p.referencia,p.descripcion,p.cliente].join(' ').toLowerCase().includes(q)));
+    $('#prBody').innerHTML = `<table><thead><tr><th>Referencia</th><th>Descripción</th><th>Cliente</th><th>Pzs/caja</th><th>Cadencia (pzs/h)</th><th>Escandallo</th><th></th></tr></thead><tbody>
+      ${lst.map(p => { const e = S.esc[p.id]||[];
+        return `<tr><td><b>${h(p.referencia)}</b>${p.activo?'':' <span class="tag">inactivo</span>'}</td><td>${h(p.descripcion)}</td><td>${h(p.cliente)}</td><td>${p.piezas_por_caja}</td><td>${p.cadencia_ph?fmt(p.cadencia_ph,1):'<span class="mut">—</span>'}</td>
+        <td>${e.length ? e.map(x=>`<span class="tag">${h(S.piezaMap[x.pieza_id]?.referencia)} ×${fmt(x.cantidad,3)}</span>`).join(' ') : '<span class="tag warn">Sin escandallo</span>'}</td>
+        <td><button class="sm" data-ed="${p.id}">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">No hay productos. Créalos uno a uno o importa un Excel.</td></tr>'}
+      </tbody></table>`;
+    $('#prBody').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarProducto(S.prodMap[b.dataset.ed]));
+  };
+  $('#qProd').oninput = pintar; $('#qInact').onchange = pintar;
+  $('#bNuevo').onclick = () => editarProducto(null);
+  $('#bPlant').onclick = plantillaProductos;
+  $('#bImpBtn').onclick = () => $('#bImp').click();
+  $('#bImp').onchange = e => { if(e.target.files[0]) importarProductos(e.target.files[0]); e.target.value=''; };
+  S._pintarProd = pintar; pintar();
+}
+
+function editarProducto(p){
+  const esc = (p ? (S.esc[p.id]||[]) : []).map(x => ({ pieza_id:x.pieza_id, cantidad:x.cantidad }));
+  const opts = sel => '<option value="">— elige pieza virgen —</option>' + S.piezas.filter(z=>z.activo || z.id===sel).map(z=>`<option value="${z.id}" ${z.id===sel?'selected':''}>${h(z.referencia)} — ${h(z.descripcion||'')}</option>`).join('');
+  const m = openModal(`<h2>${p ? 'Editar producto' : 'Nuevo producto'}</h2>
+    <div class="row" style="align-items:flex-end">
+      <div><label>Referencia *</label><input id="eRef" value="${h(p?.referencia||'')}"></div>
+      <div class="grow"><label>Descripción</label><input id="eDesc" value="${h(p?.descripcion||'')}" style="width:100%"></div>
+    </div>
+    <div class="row" style="align-items:flex-end;margin-top:10px">
+      <div><label>Cliente</label><input id="eCli" value="${h(p?.cliente||'')}"></div>
+      <div><label>Piezas por caja *</label><input id="ePpc" type="number" min="1" value="${p?.piezas_por_caja||''}"></div>
+      <div><label>Cadencia (piezas/hora)</label><input id="eCad" type="number" min="0" step="0.1" value="${p?.cadencia_ph||''}"></div>
+      <label style="margin:0 0 8px"><input type="checkbox" id="eAct" ${!p || p.activo ? 'checked':''}> Activo</label>
+    </div>
+    <p class="mut" style="font-size:13px">La cadencia es opcional: si se indica, el visor calcula el avance previsto con ella; si no, reparte la jornada en proporción a las cantidades.</p>
+    <h3 style="margin-top:14px">Escandallo · piezas virgen de almacén</h3>
+    <table><thead><tr><th>Pieza virgen</th><th>Cantidad por unidad</th><th></th></tr></thead><tbody id="eEsc"></tbody></table>
+    <button class="sm" id="eAddPz" style="margin-top:8px">+ Añadir pieza</button>
+    <div class="row" style="margin-top:18px"><button class="pri" id="eOk">Guardar</button><button id="eNo">Cancelar</button>
+      <span class="grow"></span>${p?'<button class="dang" id="eDel">Eliminar producto</button>':''}</div>`);
+  const pintarEsc = () => {
+    m.querySelector('#eEsc').innerHTML = esc.map((x,i)=>`<tr><td><select data-i="${i}" data-k="pieza_id" style="width:100%">${opts(x.pieza_id)}</select></td>
+      <td><input type="number" min="0" step="0.001" value="${x.cantidad}" data-i="${i}" data-k="cantidad"></td><td><button class="sm dang" data-rm="${i}">✕</button></td></tr>`).join('')
+      || '<tr><td colspan="3" class="mut">Sin piezas. Añade las piezas virgen que consume cada unidad.</td></tr>';
+    m.querySelectorAll('#eEsc [data-k]').forEach(el => el.onchange = () => esc[el.dataset.i][el.dataset.k] = el.value);
+    m.querySelectorAll('#eEsc [data-rm]').forEach(b => b.onclick = () => { esc.splice(+b.dataset.rm,1); pintarEsc(); });
+  };
+  pintarEsc();
+  m.querySelector('#eAddPz').onclick = () => { esc.push({ pieza_id:'', cantidad:1 }); pintarEsc(); };
+  m.querySelector('#eNo').onclick = closeModal;
+  if(p) m.querySelector('#eDel').onclick = async () => {
+    if(!confirm('¿Eliminar el producto? Si ya se ha programado, desactívalo en lugar de eliminarlo.')) return;
+    const { error } = await sb.from('prod_productos').delete().eq('id', p.id);
+    if(error) return toast(error.code==='23503' ? 'No se puede eliminar: ya está en la programación. Desmarca «Activo».' : error.message, 5000);
+    closeModal(); await cargarMaestros(); vProd();
+  };
+  m.querySelector('#eOk').onclick = async () => {
+    const row = { referencia: m.querySelector('#eRef').value.trim(), descripcion: m.querySelector('#eDesc').value.trim() || null,
+      cliente: m.querySelector('#eCli').value.trim() || null, piezas_por_caja: Math.round(+m.querySelector('#ePpc').value),
+      cadencia_ph: +m.querySelector('#eCad').value > 0 ? +m.querySelector('#eCad').value : null, activo: m.querySelector('#eAct').checked };
+    if(!row.referencia) return toast('Falta la referencia'); if(!(row.piezas_por_caja>0)) return toast('Indica las piezas por caja');
+    const lim = esc.filter(x=>x.pieza_id).map(x=>({ pieza_id:x.pieza_id, cantidad:+x.cantidad }));
+    if(lim.some(x=>!(x.cantidad>0))) return toast('Las cantidades del escandallo deben ser mayores que 0');
+    if(new Set(lim.map(x=>x.pieza_id)).size !== lim.length) return toast('Hay una pieza repetida en el escandallo');
+    let id = p?.id;
+    if(p){ const { error } = await sb.from('prod_productos').update(row).eq('id', id); if(error) return err(error); }
+    else { const { data, error } = await sb.from('prod_productos').insert(row).select('id').single(); if(error) return toast(error.code==='23505'?'Esa referencia ya existe':error.message, 5000); id = data.id; }
+    const { error:e1 } = await sb.from('prod_escandallo').delete().eq('producto_id', id); if(e1) return err(e1);
+    if(lim.length){ const { error:e2 } = await sb.from('prod_escandallo').insert(lim.map(x=>({ ...x, producto_id:id }))); if(e2) return err(e2); }
+    closeModal(); toast('Guardado','success'); await cargarMaestros(); vProd();
+  };
+}
+
+function plantillaProductos(){
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['Referencia','Descripción','Cliente','Piezas por caja','Cadencia (piezas/hora)'],
+    ['EJEMPLO-001','Panel de mandos pintado gris','Cliente X',140,600]]), 'Productos');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['Referencia producto','Pieza virgen','Cantidad por unidad'],
+    ['EJEMPLO-001', S.piezas[0]?.referencia || '7000000032', 1]]), 'Escandallo');
+  const ref = S.piezas.map(z=>[z.referencia, z.descripcion]);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Pieza virgen (almacén)','Descripción'], ...ref]), 'Piezas virgen (consulta)');
+  XLSX.writeFile(wb, 'plantilla_productos_escandallo.xlsx');
+}
+
+async function importarProductos(file){
+  const norm = s => String(s??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+  const wb = XLSX.read(await file.arrayBuffer());
+  const hojas = wb.SheetNames;
+  const hEsc = hojas.find(n => norm(n).includes('escandallo'));
+  const hProd = hojas.find(n => /producto|referencia/.test(norm(n)) && n!==hEsc && !norm(n).includes('pieza')) || hojas.find(n=>n!==hEsc);
+  const filas = n => n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { defval:'' }) : [];
+  const col = (row, test) => Object.keys(row).find(k => test(norm(k)));
+  const avisos = [];
+  // Productos
+  const pr = filas(hProd); let prods = [];
+  if(pr.length){
+    const k = pr[0];
+    const cRef = col(k, s => (s.includes('referencia') || s==='ref' || s.includes('codigo')) && !s.includes('pieza') && !s.includes('cliente'));
+    const cDes = col(k, s => s.includes('descrip')), cCli = col(k, s => s.includes('cliente') && !s.includes('ref')),
+          cPpc = col(k, s => s.includes('caja')), cCad = col(k, s => s.includes('cadencia') || s.includes('hora'));
+    if(!cRef) return toast('No encuentro la columna «Referencia» en la hoja ' + hProd, 5000);
+    prods = pr.filter(r => String(r[cRef]).trim()).map(r => ({
+      referencia: String(r[cRef]).trim(), descripcion: cDes ? String(r[cDes]).trim() || null : null, cliente: cCli ? String(r[cCli]).trim() || null : null,
+      piezas_por_caja: cPpc && +r[cPpc] > 0 ? Math.round(+r[cPpc]) : 1, cadencia_ph: cCad && +r[cCad] > 0 ? +r[cCad] : null, activo:true }));
+    if(!cPpc) avisos.push('No hay columna de piezas por caja: se ha puesto 1. Revísalo.');
+    const dup = prods.map(p=>p.referencia).filter((r,i,a)=>a.indexOf(r)!==i);
+    if(dup.length) return toast('Referencias repetidas en el Excel: ' + [...new Set(dup)].join(', '), 6000);
+  }
+  // Escandallo
+  const es = filas(hEsc); let escRows = [];
+  if(es.length){
+    const k = es[0];
+    const cPz = col(k, s => s.includes('pieza') || s.includes('virgen') || s.includes('componente'));
+    const cPr = col(k, s => (s.includes('producto') || s.includes('referencia')) && !s.includes('pieza') && !s.includes('virgen'));
+    const cCa = col(k, s => s.includes('cant'));
+    if(!cPz || !cPr) return toast('En la hoja Escandallo faltan las columnas «Referencia producto» y «Pieza virgen»', 6000);
+    escRows = es.filter(r => String(r[cPr]).trim() && String(r[cPz]).trim()).map(r => ({ prod:String(r[cPr]).trim(), pieza:String(r[cPz]).trim(), cantidad: cCa && +r[cCa] > 0 ? +r[cCa] : 1 }));
+  }
+  if(!prods.length && !escRows.length) return toast('El Excel no tiene datos reconocibles', 5000);
+  if(!confirm(`Se importarán ${prods.length} productos y ${escRows.length} líneas de escandallo.\nLos productos existentes con la misma referencia se actualizarán y su escandallo se sustituirá por el del Excel.\n\n¿Continuar?`)) return;
+  if(prods.length){ const { error } = await sb.from('prod_productos').upsert(prods, { onConflict:'referencia' }); if(error) return err(error); }
+  await cargarMaestros();
+  if(escRows.length){
+    const byRef = Object.fromEntries(S.productos.map(p=>[p.referencia, p.id]));
+    const pzRef = Object.fromEntries(S.piezas.map(z=>[z.referencia.trim(), z.id]));
+    const sinProd = new Set(), sinPz = new Set(), ins = {};
+    escRows.forEach(r => { const pid = byRef[r.prod], zid = pzRef[r.pieza];
+      if(!pid) return sinProd.add(r.prod); if(!zid) return sinPz.add(r.pieza);
+      ins[pid+'|'+zid] = { producto_id:pid, pieza_id:zid, cantidad:(ins[pid+'|'+zid]?.cantidad||0) + r.cantidad }; });
+    const rows = Object.values(ins), pids = [...new Set(rows.map(r=>r.producto_id))];
+    if(pids.length){ const { error } = await sb.from('prod_escandallo').delete().in('producto_id', pids); if(error) return err(error); }
+    if(rows.length){ const { error } = await sb.from('prod_escandallo').insert(rows); if(error) return err(error); }
+    if(sinProd.size) avisos.push('Productos del escandallo que no existen: ' + [...sinProd].join(', '));
+    if(sinPz.size) avisos.push('Piezas que no están en el stock de almacén (revisa el código exacto): ' + [...sinPz].join(', '));
+  }
+  await cargarMaestros(); vProd();
+  if(avisos.length) openModal(`<h2>Importación terminada con avisos</h2><ul>${avisos.map(a=>`<li>${h(a)}</li>`).join('')}</ul><button class="pri" onclick="closeModal()">Entendido</button>`);
+  else toast('Importación completada','success');
+}
+
+// ===================== LÍNEAS (admin) =====================
+function pausasTxt(p){ return (p||[]).map(x=>`${x.inicio}-${x.fin}`).join(', '); }
+function parsePausas(t){
+  const out=[]; for(const part of String(t).split(/[,;]/).map(s=>s.trim()).filter(Boolean)){
+    const m = part.match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/); if(!m) throw new Error('Pausa no válida: «'+part+'». Usa el formato 10:00-10:20');
+    out.push({ inicio:m[1].padStart(5,'0'), fin:m[2].padStart(5,'0') }); }
+  return out;
+}
+function vLin(){
+  $('#main').innerHTML = `<div class="card"><h2>Líneas de producción</h2>
+    <p class="mut" style="margin-top:-6px">La jornada y las pausas se usan para calcular cuántas cajas se deberían llevar a cada hora. Si la jornada termina después de medianoche, pon la hora de fin del día siguiente (p. ej. 22:00–06:00).</p>
+    <table><thead><tr><th>Código</th><th>Nombre</th><th>Inicio</th><th>Fin</th><th>Pausas</th><th>Orden</th><th>Activa</th><th></th></tr></thead><tbody id="lBody"></tbody></table>
+    <button class="amb sm" id="lNew" style="margin-top:10px">+ Nueva línea</button></div>`;
+  const fila = l => `<tr data-id="${l?.id||''}">
+      <td><input data-k="codigo" value="${h(l?.codigo||'')}" style="width:90px"></td>
+      <td><input data-k="nombre" value="${h(l?.nombre||'')}"></td>
+      <td><input data-k="hora_inicio" type="time" value="${String(l?.hora_inicio||'06:00').slice(0,5)}"></td>
+      <td><input data-k="hora_fin" type="time" value="${String(l?.hora_fin||'14:00').slice(0,5)}"></td>
+      <td><input data-k="pausas" value="${h(pausasTxt(l?.pausas))}" placeholder="10:00-10:20, 12:00-12:30" style="width:200px"></td>
+      <td><input data-k="orden" type="number" value="${l?.orden??0}" style="width:60px"></td>
+      <td><input data-k="activo" type="checkbox" ${!l||l.activo?'checked':''}></td>
+      <td><button class="sm pri" data-save>Guardar</button></td></tr>`;
+  $('#lBody').innerHTML = S.lineas.map(fila).join('');
+  $('#lNew').onclick = () => { $('#lBody').insertAdjacentHTML('beforeend', fila(null)); enl(); };
+  function enl(){
+    $('#lBody').querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
+      const tr = b.closest('tr'), g = k => tr.querySelector(`[data-k="${k}"]`);
+      let row; try{ row = { codigo:g('codigo').value.trim(), nombre:g('nombre').value.trim(), hora_inicio:g('hora_inicio').value, hora_fin:g('hora_fin').value,
+        pausas:parsePausas(g('pausas').value), orden:+g('orden').value||0, activo:g('activo').checked }; }catch(e){ return toast(e.message, 5000); }
+      if(!row.codigo || !row.nombre) return toast('Código y nombre son obligatorios');
+      const q = tr.dataset.id ? sb.from('prod_lineas').update(row).eq('id', tr.dataset.id) : sb.from('prod_lineas').insert(row);
+      const { error } = await q; if(error) return toast(error.code==='23505'?'Ese código ya existe':error.message, 5000);
+      toast('Línea guardada','success'); await cargarMaestros(); vLin();
+    });
+  }
+  enl();
+}
+
+// ===================== USUARIOS (admin) =====================
+async function vUsr(){
+  $('#main').innerHTML = `<div class="card"><h2>Usuarios con acceso a Producción</h2>
+    <p class="mut" style="margin-top:-6px">Los administradores tienen acceso completo siempre. <b>Visor</b>: solo ve la pantalla de su línea. <b>Responsable</b>: además registra las cajas hechas. «Ver stock» se activa o desactiva por usuario.</p>
+    <div id="uBody" class="scroll"><div class="spinner"></div></div></div>
+    <div class="card"><h3>Nuevo usuario de línea (pantalla o tablet)</h3>
+      <div class="row" style="align-items:flex-end">
+        <div><label>Usuario *</label><input id="nU" placeholder="linea-te001"></div>
+        <div><label>Nombre visible</label><input id="nN" placeholder="Pantalla TE001"></div>
+        <div><label>Contraseña (vacía = automática)</label><input id="nP"></div>
+        <div><label>Línea</label><select id="nL"><option value="">Todas (elige en pantalla)</option>${S.lineas.map(l=>`<option value="${l.id}">${h(l.nombre)}</option>`).join('')}</select></div>
+        <div><label>Tipo</label><select id="nT"><option value="visor">Visor (solo ver)</option><option value="responsable">Responsable</option></select></div>
+        <label style="margin:0 0 8px"><input type="checkbox" id="nS"> Ver stock</label>
+        <button class="amb" id="nOk">Crear</button></div></div>
+    <div class="card"><h3>Dar acceso a un trabajador existente</h3>
+      <p class="mut" style="margin-top:-6px">Entra con su nº de empleado y su contraseña habitual de las otras apps.</p>
+      <div class="row" style="align-items:flex-end">
+        <div><label>Trabajador</label><select id="tW"></select></div>
+        <div><label>Tipo</label><select id="tT"><option value="responsable">Responsable</option><option value="visor">Visor</option></select></div>
+        <div><label>Línea</label><select id="tL"><option value="">Todas</option>${S.lineas.map(l=>`<option value="${l.id}">${h(l.nombre)}</option>`).join('')}</select></div>
+        <label style="margin:0 0 8px"><input type="checkbox" id="tS"> Ver stock</label>
+        <button class="pri" id="tOk">Dar acceso</button></div></div>`;
+  const [pm, pf, tr] = await Promise.all([
+    sb.from('prod_permisos').select('*').order('nombre'),
+    sb.from('perfiles').select('id,rol,trabajador_id'),
+    sb.from('trabajadores').select('id,nombre,numero_empleado,activo').order('nombre'),
+  ]);
+  for(const r of [pm,pf,tr]) if(r.error) return err(r.error);
+  const trMap = Object.fromEntries(tr.data.map(t=>[t.id,t]));
+  const conPerm = new Set(pm.data.map(p=>p.user_id));
+  const candidatos = pf.data.filter(p => p.rol!=='admin' && p.trabajador_id && trMap[p.trabajador_id]?.activo && !conPerm.has(p.id))
+    .map(p => ({ id:p.id, t:trMap[p.trabajador_id] })).sort((a,b)=>a.t.nombre.localeCompare(b.t.nombre));
+  $('#tW').innerHTML = candidatos.length ? candidatos.map(c=>`<option value="${c.id}">${h(c.t.nombre)} (${h(c.t.numero_empleado)})</option>`).join('') : '<option value="">— no hay trabajadores con usuario pendientes —</option>';
+  const lopt = sel => `<option value="">Todas</option>` + S.lineas.map(l=>`<option value="${l.id}" ${l.id===sel?'selected':''}>${h(l.nombre)}</option>`).join('');
+  $('#uBody').innerHTML = `<table><thead><tr><th>Nombre</th><th>Acceso con</th><th>Tipo</th><th>Línea</th><th>Ver stock</th><th></th></tr></thead><tbody>
+    ${pm.data.map(u => `<tr data-id="${u.user_id}"><td><b>${h(u.nombre)}</b></td><td>${u.usuario ? 'usuario <code>'+h(u.usuario)+'</code>' : 'nº de empleado'}</td>
+      <td><select data-k="tipo"><option value="visor" ${u.tipo==='visor'?'selected':''}>Visor</option><option value="responsable" ${u.tipo==='responsable'?'selected':''}>Responsable</option></select></td>
+      <td><select data-k="linea_id">${lopt(u.linea_id)}</select></td>
+      <td><input type="checkbox" data-k="ver_stock" ${u.ver_stock?'checked':''}></td>
+      <td style="white-space:nowrap">${u.usuario?'<button class="sm" data-pw>Cambiar contraseña</button> ':''}<button class="sm dang" data-rm>Quitar acceso</button></td></tr>`).join('') || '<tr><td colspan="6" class="mut">Todavía no hay usuarios.</td></tr>'}
+    </tbody></table>`;
+  $('#uBody').querySelectorAll('tr[data-id]').forEach(trw => {
+    const id = trw.dataset.id;
+    trw.querySelectorAll('[data-k]').forEach(el => el.onchange = async () => {
+      const v = el.type==='checkbox' ? el.checked : (el.value || null);
+      const { error } = await sb.from('prod_permisos').update({ [el.dataset.k]: v }).eq('user_id', id); if(error) return err(error); toast('Guardado','success');
+    });
+    trw.querySelector('[data-rm]').onclick = async () => {
+      if(!confirm('¿Quitar el acceso a Producción? Si es un usuario de línea, se borrará la cuenta.')) return;
+      const r = await fnUsuarios({ accion:'borrar', user_id:id }); if(r) vUsr();
+    };
+    trw.querySelector('[data-pw]')?.addEventListener('click', async () => {
+      const pw = prompt('Nueva contraseña (vacía = generar una automática):', ''); if(pw===null) return;
+      const r = await fnUsuarios({ accion:'reset', user_id:id, password:pw });
+      if(r) openModal(`<h2>Contraseña cambiada</h2><p>Nueva contraseña: <b style="font-size:20px">${h(r.password)}</b></p><button class="pri" onclick="closeModal()">Cerrar</button>`);
+    });
+  });
+  $('#nOk').onclick = async () => {
+    const r = await fnUsuarios({ accion:'crear', usuario:$('#nU').value, nombre:$('#nN').value || $('#nU').value, password:$('#nP').value,
+      linea_id:$('#nL').value || null, tipo:$('#nT').value, ver_stock:$('#nS').checked });
+    if(r){ openModal(`<h2>Usuario creado</h2><p>Para entrar en la pantalla de la línea:</p><p>Usuario: <b style="font-size:20px">${h(r.usuario)}</b><br>Contraseña: <b style="font-size:20px">${h(r.password)}</b></p><p class="mut">Apúntala ahora: no se volverá a mostrar.</p><button class="pri" onclick="closeModal()">Cerrar</button>`); vUsr(); }
+  };
+  $('#tOk').onclick = async () => {
+    const id = $('#tW').value; if(!id) return;
+    const c = candidatos.find(x=>x.id===id);
+    const { error } = await sb.from('prod_permisos').insert({ user_id:id, nombre:c.t.nombre, tipo:$('#tT').value, linea_id:$('#tL').value || null, ver_stock:$('#tS').checked });
+    if(error) return err(error); toast('Acceso concedido','success'); vUsr();
+  };
+}
+async function fnUsuarios(body){
+  const { data, error } = await sb.functions.invoke('prod-usuarios', { body });
+  if(error){ let m = error.message; try{ m = (await error.context.json()).error || m; }catch(_){} toast(m, 5000); return null; }
+  if(data?.error){ toast(data.error, 5000); return null; }
+  return data;
+}
+
+// ===================== INICIO =====================
+boot();
+sb.auth.onAuthStateChange(ev => { if(ev==='SIGNED_OUT') boot(); });
+</script>
+</body>
+</html>
