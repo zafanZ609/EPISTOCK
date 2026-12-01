@@ -170,7 +170,15 @@ body.kiosk main.content{max-width:none}
 // ===================== CONFIG =====================
 const SUPABASE_URL = 'https://tqquotgibizuqtcufknu.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRxcXVvdGdpYml6dXF0Y3Vma251Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc3ODY2MzEsImV4cCI6MjEwMzM2MjYzMX0.pz7hiQu301-h2jeHkp0KXKqA9D7NW490QP1xVDgk3H0';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Sesión propia de Producción: así iniciar sesión aquí (por ejemplo, con un usuario de pantalla de línea)
+// no sustituye la sesión de Almacén, Mantenimiento o EPIs, que comparten la misma dirección web.
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'sb-produccion-auth' } });
+// Limpieza: si en la sesión compartida quedó un usuario de pantalla de línea (versión anterior de esta página),
+// se elimina para que Almacén, Mantenimiento y EPIs vuelvan a cargar.
+try{
+  const K = 'sb-tqquotgibizuqtcufknu-auth-token', raw = localStorage.getItem(K);
+  if(raw && (JSON.parse(raw)?.user?.email || '').endsWith('@produccion.local')) localStorage.removeItem(K);
+}catch(e){}
 
 // ===================== UTILIDADES =====================
 const $ = s => document.querySelector(s);
