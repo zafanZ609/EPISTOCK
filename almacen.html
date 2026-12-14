@@ -500,6 +500,15 @@ function renderTabNueva(){
 function onAddFoto(e){
   const file = e.target.files[0]; e.target.value='';
   if(!file) return;
+  // Algunos móviles avisan dos veces de la misma foto al volver de la cámara
+  // (el input dispara "change" dos veces para una sola captura). Si ya tenemos
+  // en la cola una foto con el mismo nombre y tamaño, la ignoramos para no
+  // procesarla ni guardarla por duplicado.
+  const yaEnColaOProcesada = state.cola.some(f => f.file.name === file.name && f.file.size === file.size);
+  if(yaEnColaOProcesada){
+    toast('Esa foto ya se había añadido (la cámara ha avisado dos veces de la misma captura). No se añade otra vez.', 'error');
+    return;
+  }
   state.cola.push({ id:uid(), file, previewUrl:URL.createObjectURL(file), estado:'pendiente' });
   renderTabNueva();
   lanzarProcesamiento();
