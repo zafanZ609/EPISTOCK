@@ -14,7 +14,7 @@
     --steel-900:#111827; --steel-800:#1f2937; --steel-700:#374151; --steel-600:#4b5563;
     --steel-400:#9ca3af; --steel-200:#e5e7eb; --steel-100:#f3f4f6; --steel-50:#f9fafb;
     --amber:#f59e0b; --amber-dark:#b45309; --amber-50:#fffbeb;
-    --green:#16a34a; --red:#dc2626; --red-50:#fef2f2; --blue:#2563eb;
+    --green:#16a34a; --red:#dc2626; --red-50:#fef2f2; --blue:#2563eb; --blue-50:#eff6ff;
     --radius:12px;
     --shadow:0 1px 2px rgba(17,24,39,.06), 0 1px 3px rgba(17,24,39,.08);
     --shadow-lg:0 10px 25px -5px rgba(17,24,39,.15), 0 8px 10px -6px rgba(17,24,39,.08);
@@ -101,10 +101,12 @@
   table.admin-table td{padding:8px 8px;border-bottom:1px solid var(--steel-100);vertical-align:top;}
   .table-scroll{overflow-x:auto;}
   tr.row-dup td{background:var(--amber-50);}
-  .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em;display:inline-block;}
+  .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em;display:inline-block;margin:1px 3px 1px 0;}
   .badge.dup{background:var(--amber-50);color:var(--amber-dark);}
   .badge.err{background:var(--red-50);color:var(--red);}
   .badge.ok{background:#f0fdf4;color:var(--green);}
+  .badge.refmiss{background:var(--blue-50);color:var(--blue);}
+  .ref-missing{color:var(--red);font-weight:700;text-decoration:underline wavy var(--red);text-underline-offset:3px;}
   .filters-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;}
   .filters-row select,.filters-row input{padding:8px 10px;border:1.5px solid var(--steel-200);border-radius:8px;font-size:13px;}
   .toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;}
@@ -754,11 +756,22 @@ function renderDetalle(){
       ${fotos.length ? `<div class="table-scroll"><table class="admin-table">
         <thead><tr>${COLUMNS.map(([,label])=>`<th>${label}</th>`).join('')}<th>Estado</th></tr></thead>
         <tbody>
-          ${fotos.map(r=>`
+          ${fotos.map(r=>{
+            const badges = [];
+            if(r.estado==='error'){ badges.push('<span class="badge err">Error</span>'); }
+            else {
+              if(r.posible_duplicado) badges.push('<span class="badge dup">Posible dup.</span>');
+              if(r.referencia_no_reconocida) badges.push('<span class="badge refmiss">Ref. no reconocida</span>');
+              if(!r.posible_duplicado && !r.referencia_no_reconocida) badges.push('<span class="badge ok">OK</span>');
+            }
+            return `
             <tr class="${r.posible_duplicado?'row-dup':''}">
-              ${COLUMNS.map(([key])=>`<td>${esc(r[key])||'—'}</td>`).join('')}
-              <td>${r.estado==='error' ? '<span class="badge err">Error</span>' : (r.posible_duplicado?'<span class="badge dup">Posible dup.</span>':'<span class="badge ok">OK</span>')}</td>
-            </tr>`).join('')}
+              ${COLUMNS.map(([key])=> key==='referencia' && r.referencia_no_reconocida
+                ? `<td><span class="ref-missing" title="No coincide con ninguna referencia dada de alta en el almacén">${esc(r[key])||'—'}</span></td>`
+                : `<td>${esc(r[key])||'—'}</td>`
+              ).join('')}
+              <td>${badges.join(' ')}</td>
+            </tr>`;}).join('')}
         </tbody>
       </table></div>` : `<div class="empty-state">Esta descarga todavía no tiene etiquetas catalogadas.</div>`}
     </div>`;
