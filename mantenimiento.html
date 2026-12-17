@@ -295,6 +295,23 @@
   @keyframes spin{to{transform:rotate(360deg);}}
   .center-loading{display:flex;align-items:center;justify-content:center;min-height:100vh;}
 
+  /* ---------- Gráficas (admin) ---------- */
+  .graf-resumen{font-size:13px;color:var(--steel-600);}
+  .graf-resumen b{color:var(--steel-900);}
+  .graf-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 16px 10px;margin-bottom:16px;}
+  .graf-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;}
+  .graf-head h3{font-size:15px;font-weight:700;margin:0;color:var(--steel-900);}
+  .graf-head .n{font-size:12.5px;color:var(--steel-400);}
+  .graf-acts{margin-left:auto;display:flex;gap:6px;}
+  .graf-leg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:10px 0 4px;font-size:12px;color:var(--steel-600);}
+  .graf-leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle;}
+  .graf-plot{position:relative;}
+  .graf-plot svg{display:block;}
+  .graf-plot circle{cursor:pointer;}
+  .graf-tip{position:absolute;pointer-events:none;max-width:280px;background:#fff;border:1px solid var(--steel-200);border-radius:9px;box-shadow:var(--shadow-lg);padding:8px 11px;font-size:12px;z-index:5;}
+  .graf-tip b{display:block;color:var(--steel-900);}
+  .graf-tip span{display:block;color:var(--steel-600);margin-top:2px;}
+
   @media (max-width:520px){
     .login-card{padding:26px 20px;}
     .topbar-titles .empresa-name{max-width:140px;}
@@ -361,6 +378,8 @@ const state = {
   misRegistrosFiltros:{linea:'', elemento:''},
   historial:null,
   historialFiltros:{tipoMant:'', trabajador:'', desde:'', hasta:''},
+  graficas:null,
+  graficasFiltros:{desde:'', hasta:'', linea:'', operario:''},
   catalogoTab:'lineas',
   catalogo:{
     lineas:null, elementos:null, lineaElementos:null, tareasPorElemento:{}, elementoSel:null, editingTareaId:null, addingSubTo:null,
@@ -608,7 +627,7 @@ async function onAdminEntrar(){
 function availableTabs(){
   const tabs = [];
   if(state.trabajador){ tabs.push(['nuevo','Nuevo registro'], ['mis','Mis registros']); }
-  if(state.perfil.rol==='admin'){ tabs.push(['historial','Historial'], ['catalogo','Catálogo'], ['accesos','Accesos']); }
+  if(state.perfil.rol==='admin'){ tabs.push(['historial','Historial'], ['graficas','Gráficas'], ['catalogo','Catálogo'], ['accesos','Accesos']); }
   return tabs;
 }
 
@@ -653,7 +672,7 @@ function bindShellEvents(){
 
 function renderTab(){
   document.querySelectorAll('nav.tabs button').forEach(b=> b.classList.toggle('active', b.dataset.tab===state.tab));
-  const map = { nuevo:renderTabNuevo, mis:renderTabMisRegistros, historial:renderTabHistorial, catalogo:renderTabCatalogo, accesos:renderTabAccesos };
+  const map = { nuevo:renderTabNuevo, mis:renderTabMisRegistros, historial:renderTabHistorial, graficas:renderTabGraficas, catalogo:renderTabCatalogo, accesos:renderTabAccesos };
   (map[state.tab] || renderTabNuevo)();
 }
 
@@ -2191,6 +2210,323 @@ function exportCSV(rows){
   URL.revokeObjectURL(url);
 }
 function csvEsc(v){ v = String(v==null?'':v); return '"'+v.replace(/"/g,'""')+'"'; }
+
+/* ============================================================
+   TAB: GRÁFICAS (admin)
+   Una gráfica por tipo de mantenimiento: cada punto es un registro,
+   su fila la referencia (o el detalle en líneas), su posición la fecha
+   y su color el operario. Líneas de Fabricación se separa por línea.
+   ============================================================ */
+const GRAF_ORDEN = ['lineas_fabricacion','carretillas','bastidores','extintores','compresores','gas_quemadores','informatico','residuos','otros'];
+const GRAF_COLORES = ['#2563eb','#dc2626','#16a34a','#f59e0b','#7c3aed','#0891b2','#db2777','#4b5563','#b45309','#65a30d'];
+const GRAF_MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const GRAF_FUENTE = 'Inter, Arial, sans-serif';
+let grafResizeTimer = null;
+let grafResizeBound = false;
+
+function grafYmd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function grafDmy(s){ return s ? Number(s.slice(8,10))+'/'+Number(s.slice(5,7))+'/'+s.slice(0,4) : ''; }
+function grafYmdToDate(s){ const p=s.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); }
+
+function lineaDeEvento(r){
+  let m = String(r.referenciaAmbito||'').match(/TE\s?-?(\d{3})/i);
+  if(m) return 'TE'+m[1];
+  const txt = (r.observaciones||'')+' '+(r.detalle||'');
+  m = txt.match(/TE\s?-?(\d{3})/i);
+  if(m) return 'TE'+m[1];
+  m = txt.match(/l[ií]nea\s*(\d{1,3})(?!\d)/i);
+  if(m) return 'TE'+m[1].padStart(3,'0');
+  return '';
+}
+
+let grafCanvasCtx = null;
+function medirTexto(txt, size){
+  if(!grafCanvasCtx) grafCanvasCtx = document.createElement('canvas').getContext('2d');
+  grafCanvasCtx.font = size+'px '+GRAF_FUENTE;
+  return grafCanvasCtx.measureText(txt).width;
+}
+
+async function renderTabGraficas(){
+  const el = document.getElementById('tab-content');
+  el.innerHTML = '<div class="spinner"></div>';
+  const rows = await loadAllEventos(null);
+  rows.forEach(r=>{
+    r._d = new Date(r.ts);
+    r._dia = grafYmd(r._d);
+    r._linea = r.tipoCode==='lineas_fabricacion' ? lineaDeEvento(r) : '';
+  });
+  state.graficas = rows;
+  if(!grafResizeBound){
+    grafResizeBound = true;
+    window.addEventListener('resize', ()=>{
+      clearTimeout(grafResizeTimer);
+      grafResizeTimer = setTimeout(()=>{ if(state.tab==='graficas' && state.graficas) dibujarPlots(); }, 200);
+    });
+  }
+  drawGraficas();
+}
+
+function graficasFiltradas(){
+  const f = state.graficasFiltros;
+  return (state.graficas||[]).filter(r=>{
+    if(f.desde && r._dia < f.desde) return false;
+    if(f.hasta && r._dia > f.hasta) return false;
+    if(f.operario && (r.operario||'') !== f.operario) return false;
+    if(f.linea && r.tipoCode==='lineas_fabricacion' && r._linea !== f.linea) return false;
+    return true;
+  });
+}
+
+function grafColorOf(){
+  const ops = Array.from(new Set((state.graficas||[]).map(r=>r.operario||''))).sort((a,b)=>a.localeCompare(b,'es'));
+  return op => GRAF_COLORES[Math.max(0, ops.indexOf(op||'')) % GRAF_COLORES.length];
+}
+
+function construirGrupos(rows){
+  const codes = Array.from(new Set(rows.map(r=>r.tipoCode)));
+  codes.sort((a,b)=>{ const ia=GRAF_ORDEN.indexOf(a), ib=GRAF_ORDEN.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b); });
+  const grupos = [];
+  codes.forEach(code=>{
+    const rs = rows.filter(r=>r.tipoCode===code);
+    if(code==='lineas_fabricacion'){
+      const lineas = Array.from(new Set(rs.map(r=>r._linea))).sort((a,b)=> (a==='')-(b==='') || a.localeCompare(b));
+      lineas.forEach(l=> grupos.push({
+        titulo: 'Líneas de Fabricación · '+(l ? 'Línea '+l : 'Sin línea identificada'),
+        yKey:'detalle', rows: rs.filter(r=>r._linea===l),
+      }));
+    } else {
+      grupos.push({ titulo: tipoMantLabel(code), yKey:'referenciaAmbito', rows: rs });
+    }
+  });
+  return grupos;
+}
+
+function grafDominio(rows){
+  const f = state.graficasFiltros;
+  let lo = f.desde ? grafYmdToDate(f.desde) : null;
+  let hi = f.hasta ? grafYmdToDate(f.hasta) : null;
+  rows.forEach(r=>{ const d = grafYmdToDate(r._dia); if(!f.desde && (!lo || d<lo)) lo = d; if(!f.hasta && (!hi || d>hi)) hi = d; });
+  if(!lo) lo = new Date();
+  if(!hi) hi = new Date(lo);
+  return [new Date(lo.getFullYear(), lo.getMonth(), lo.getDate()-2), new Date(hi.getFullYear(), hi.getMonth(), hi.getDate()+3)];
+}
+
+function grafTicks(dom, maxTicks){
+  const span = (dom[1]-dom[0])/864e5;
+  const ticks = [];
+  const pasoDias = [1,2,3,7,14].find(s=> span/s <= maxTicks);
+  if(pasoDias){
+    let d = new Date(dom[0].getFullYear(), dom[0].getMonth(), dom[0].getDate()+1);
+    if(pasoDias>=7){ while(d.getDay()!==1) d.setDate(d.getDate()+1); }
+    for(; d<=dom[1]; d = new Date(d.getFullYear(), d.getMonth(), d.getDate()+pasoDias)) ticks.push({d, txt: d.getDate()+' '+GRAF_MESES[d.getMonth()]});
+  } else {
+    const meses = span/30.4;
+    const pasoMes = [1,2,3,6,12].find(s=> meses/s <= maxTicks) || 12;
+    let d = new Date(dom[0].getFullYear(), dom[0].getMonth()+1, 1);
+    while(d.getMonth() % pasoMes !== 0) d = new Date(d.getFullYear(), d.getMonth()+1, 1);
+    for(; d<=dom[1]; d = new Date(d.getFullYear(), d.getMonth()+pasoMes, 1)) ticks.push({d, txt: GRAF_MESES[d.getMonth()]+(d.getMonth()===0||pasoMes>=6?' '+d.getFullYear():'')});
+  }
+  return ticks;
+}
+
+function graficaSVG(g, W, colorOf, dom, cabecera){
+  const band = 30, right = 24, bottom = 28;
+  const yv = r => String(r[g.yKey]||'').trim() || '(sin dato)';
+  const refs = Array.from(new Set(g.rows.map(yv))).sort((a,b)=>a.localeCompare(b,'es'));
+  const maxL = Math.max(90, W*(g.yKey==='detalle'?0.5:0.4));
+  const labels = refs.map(full=>{
+    if(medirTexto(full,12) <= maxL) return {full, t:full};
+    let t = full;
+    while(t.length>4 && medirTexto(t+'…',12) > maxL) t = t.slice(0,-1);
+    return {full, t: t+'…'};
+  });
+  const left = Math.ceil(Math.max(0, ...labels.map(l=>medirTexto(l.t,12)))) + 16;
+  let top = 6, head = '';
+  if(cabecera){
+    const ops = Array.from(new Set(g.rows.map(r=>r.operario||''))).sort((a,b)=>a.localeCompare(b,'es'));
+    let lx = 0, ly = 0, leg = '';
+    ops.forEach(op=>{
+      const w = 18 + medirTexto(op||'(sin operario)',12) + 18;
+      if(lx>0 && lx+w>W){ lx=0; ly+=20; }
+      leg += `<circle cx="${lx+5}" cy="${ly+50}" r="5" fill="${colorOf(op)}"/><text x="${lx+16}" y="${ly+54}" font-size="12" fill="#4b5563" font-family="${GRAF_FUENTE}">${esc(op||'(sin operario)')}</text>`;
+      lx += w;
+    });
+    const sub = cabecera.subtitulo ? `<text x="0" y="36" font-size="12" fill="#6b7280" font-family="${GRAF_FUENTE}">${esc(cabecera.subtitulo)}</text>` : '';
+    head = `<text x="0" y="18" font-size="16" font-weight="700" fill="#111827" font-family="${GRAF_FUENTE}">${esc(g.titulo+' · '+g.rows.length+' registros')}</text>${sub}${leg}`;
+    top = 70 + ly;
+  }
+  const H = top + refs.length*band + bottom;
+  const x = d => left + (d-dom[0])/(dom[1]-dom[0]) * (W-left-right);
+  const cy = ref => top + refs.indexOf(ref)*band + band/2;
+  const ticks = grafTicks(dom, Math.max(2, Math.floor((W-left-right)/72)));
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g.titulo)}: mantenimientos por fecha y operario">`;
+  if(cabecera) s += `<rect width="${W}" height="${H}" fill="#ffffff"/>` + head;
+  ticks.forEach(t=>{ const xx=x(t.d).toFixed(1); s += `<line x1="${xx}" x2="${xx}" y1="${top}" y2="${H-bottom}" stroke="#eef0f3"/>`; });
+  labels.forEach(l=>{
+    const yy = cy(l.full);
+    s += `<line x1="${left}" x2="${W-right}" y1="${yy}" y2="${yy}" stroke="#e5e7eb" stroke-dasharray="2 3"/>`;
+    s += `<text x="${left-10}" y="${yy+4}" text-anchor="end" font-size="12" fill="#4b5563" font-family="${GRAF_FUENTE}"><title>${esc(l.full)}</title>${esc(l.t)}</text>`;
+  });
+  s += `<line x1="${left}" x2="${W-right}" y1="${H-bottom}" y2="${H-bottom}" stroke="#9ca3af"/>`;
+  ticks.forEach(t=>{
+    const xx = x(t.d).toFixed(1);
+    s += `<line x1="${xx}" x2="${xx}" y1="${H-bottom}" y2="${H-bottom+5}" stroke="#9ca3af"/><text x="${xx}" y="${H-bottom+19}" text-anchor="middle" font-size="12" fill="#4b5563" font-family="${GRAF_FUENTE}">${esc(t.txt)}</text>`;
+  });
+  const grupos = {};
+  g.rows.forEach(r=>{ const k = yv(r)+'|'+r._dia; (grupos[k]=grupos[k]||[]).push(r); });
+  g.rows.forEach((r,i)=>{
+    const arr = grupos[yv(r)+'|'+r._dia], j = arr.indexOf(r), n = arr.length;
+    const dy = n>1 ? (j-(n-1)/2)*Math.min(7, 20/(n-1)) : 0;
+    r._cx = x(r._d); r._cy = cy(yv(r)) + dy;
+    s += `<circle data-i="${i}" cx="${r._cx.toFixed(1)}" cy="${r._cy.toFixed(1)}" r="6" fill="${colorOf(r.operario)}" fill-opacity="0.92" stroke="#ffffff" stroke-width="1.5"/>`;
+  });
+  s += '</svg>';
+  return {svg:s, W, H};
+}
+
+function grafSubtitulo(){
+  const f = state.graficasFiltros, bits = [];
+  if(f.desde || f.hasta) bits.push((f.desde?'desde el '+grafDmy(f.desde):'')+(f.desde&&f.hasta?' ':'')+(f.hasta?'hasta el '+grafDmy(f.hasta):''));
+  if(f.linea) bits.push('línea '+f.linea);
+  if(f.operario) bits.push(f.operario);
+  return bits.join(' · ');
+}
+
+function drawGraficas(){
+  const el = document.getElementById('tab-content');
+  const f = state.graficasFiltros;
+  const all = state.graficas || [];
+  const rows = graficasFiltradas();
+  const grupos = construirGrupos(rows);
+  state.graficasGrupos = grupos;
+  const lineas = Array.from(new Set(all.map(r=>r._linea).filter(Boolean))).sort();
+  const operarios = Array.from(new Set(all.map(r=>r.operario||'').filter(Boolean))).sort((a,b)=>a.localeCompare(b,'es'));
+  const dias = rows.map(r=>r._dia).sort();
+  const hayFiltros = f.desde || f.hasta || f.linea || f.operario;
+
+  let html = '<div class="card">';
+  html += '<div class="toolbar"><h2 style="margin:0;">Gráficas de mantenimiento</h2>'+(grupos.length?'<button class="btn btn-outline btn-sm" id="graf-imprimir">🖨 Imprimir / PDF</button>':'')+'</div>';
+  html += `<div class="filters-row">
+    <input id="gf-desde" type="date" value="${esc(f.desde)}" title="Desde">
+    <input id="gf-hasta" type="date" value="${esc(f.hasta)}" title="Hasta">
+    <select id="gf-linea"><option value="">Todas las líneas</option>${lineas.map(l=>`<option value="${esc(l)}" ${f.linea===l?'selected':''}>Línea ${esc(l)}</option>`).join('')}</select>
+    <select id="gf-operario"><option value="">Todos los operarios</option>${operarios.map(o=>`<option value="${esc(o)}" ${f.operario===o?'selected':''}>${esc(o)}</option>`).join('')}</select>
+    ${hayFiltros?'<button class="btn btn-outline btn-sm" id="gf-clear">Quitar filtros</button>':''}
+  </div>`;
+  html += `<div class="graf-resumen"><b>${rows.length}</b> registro(s)${dias.length?` · del ${grafDmy(dias[0])} al ${grafDmy(dias[dias.length-1])}`:''}. Cada punto es un mantenimiento: la fila es la referencia (en líneas, el detalle), la posición la fecha y el color el operario. Pasa el ratón o toca un punto para ver el detalle.</div>`;
+  html += '</div>';
+
+  if(!grupos.length){
+    html += '<div class="card"><div class="empty-state">No hay registros con estos filtros.</div></div>';
+  }
+  const colorOf = grafColorOf();
+  grupos.forEach((g,gi)=>{
+    const ops = Array.from(new Set(g.rows.map(r=>r.operario||''))).sort((a,b)=>a.localeCompare(b,'es'));
+    html += `<div class="graf-card">
+      <div class="graf-head"><h3>${esc(g.titulo)}</h3><span class="n">${g.rows.length} registro(s)</span>
+        <div class="graf-acts"><button class="btn btn-outline btn-sm" data-graf-png="${gi}">⬇ PNG</button><button class="btn btn-outline btn-sm" data-graf-svg="${gi}">⬇ SVG</button></div>
+      </div>
+      <div class="graf-leg">${ops.map(op=>`<span><i style="background:${colorOf(op)}"></i>${esc(op||'(sin operario)')}</span>`).join('')}</div>
+      <div class="graf-plot" data-graf-plot="${gi}"></div>
+    </div>`;
+  });
+  el.innerHTML = html;
+  dibujarPlots();
+
+  const upd = (k,v)=>{ f[k]=v; drawGraficas(); };
+  document.getElementById('gf-desde').onchange = e=>{ if(!e.target.value || e.target.validity.valid) upd('desde', e.target.value); };
+  document.getElementById('gf-hasta').onchange = e=>{ if(!e.target.value || e.target.validity.valid) upd('hasta', e.target.value); };
+  document.getElementById('gf-linea').onchange = e=> upd('linea', e.target.value);
+  document.getElementById('gf-operario').onchange = e=> upd('operario', e.target.value);
+  const clr = document.getElementById('gf-clear');
+  if(clr) clr.onclick = ()=>{ state.graficasFiltros = {desde:'', hasta:'', linea:'', operario:''}; drawGraficas(); };
+  const imp = document.getElementById('graf-imprimir');
+  if(imp) imp.onclick = imprimirGraficas;
+  document.querySelectorAll('[data-graf-svg]').forEach(b=>{ b.onclick = ()=> descargarGrafica(+b.dataset.grafSvg, 'svg'); });
+  document.querySelectorAll('[data-graf-png]').forEach(b=>{ b.onclick = ()=> descargarGrafica(+b.dataset.grafPng, 'png'); });
+}
+
+function dibujarPlots(){
+  const grupos = state.graficasGrupos || [];
+  const dom = grafDominio(graficasFiltradas());
+  const colorOf = grafColorOf();
+  document.querySelectorAll('[data-graf-plot]').forEach(plot=>{
+    const g = grupos[+plot.dataset.grafPlot];
+    if(!g) return;
+    const W = Math.max(280, plot.clientWidth || 600);
+    plot.innerHTML = graficaSVG(g, W, colorOf, dom, null).svg + '<div class="graf-tip" style="display:none;"></div>';
+    const tip = plot.querySelector('.graf-tip');
+    plot.querySelectorAll('circle[data-i]').forEach(c=>{
+      const show = ()=>{
+        const r = g.rows[+c.dataset.i];
+        const partes = [`<b>${esc(r.referenciaAmbito||'(sin referencia)')}</b>`, `<span>${esc(fmtFechaHora(r.ts))} · ${esc(r.operario||'')}</span>`];
+        if(r.subtipo) partes.push(`<span>${esc(r.subtipo)}</span>`);
+        if(r.detalle) partes.push(`<span>${esc(r.detalle.length>180 ? r.detalle.slice(0,177)+'…' : r.detalle)}</span>`);
+        if(r.referencia) partes.push(`<span>Ref. repuesto: ${esc(r.referencia)}</span>`);
+        if(r.observaciones) partes.push(`<span>Obs.: ${esc(r.observaciones)}</span>`);
+        tip.innerHTML = partes.join('');
+        tip.style.display = 'block';
+        let left = r._cx + 12; if(left + tip.offsetWidth > plot.clientWidth) left = Math.max(0, r._cx - tip.offsetWidth - 12);
+        let top = r._cy + 12; if(top + tip.offsetHeight > plot.clientHeight) top = Math.max(0, r._cy - tip.offsetHeight - 12);
+        tip.style.left = left+'px'; tip.style.top = top+'px';
+      };
+      c.addEventListener('pointerenter', show);
+      c.addEventListener('pointerdown', show);
+      c.addEventListener('pointerleave', ()=>{ tip.style.display='none'; });
+    });
+  });
+}
+
+function grafNombreArchivo(g){
+  return 'Mantenimientos - ' + g.titulo.replace(/·/g,'-').replace(/[^\p{L}\p{N} ._-]/gu,'').replace(/\s+/g,' ').trim();
+}
+
+function grafExport(g){
+  const W = 1000, pad = 24;
+  const c = graficaSVG(g, W, grafColorOf(), grafDominio(graficasFiltradas()), {subtitulo: grafSubtitulo()});
+  const inner = c.svg.replace('<svg ', `<svg x="${pad}" y="${pad}" `);
+  const OW = W+2*pad, OH = c.H+2*pad;
+  return { svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${OW}" height="${OH}" viewBox="0 0 ${OW} ${OH}"><rect width="${OW}" height="${OH}" fill="#ffffff"/>${inner}</svg>`, W:OW, H:OH };
+}
+
+function grafDescargarBlob(blob, nombre){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+
+async function descargarGrafica(gi, formato){
+  const g = (state.graficasGrupos||[])[gi];
+  if(!g) return;
+  const e = grafExport(g);
+  const nombre = grafNombreArchivo(g);
+  if(formato==='svg'){ grafDescargarBlob(new Blob([e.svg], {type:'image/svg+xml'}), nombre+'.svg'); return; }
+  try{
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(e.svg);
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = e.W*2; cv.height = e.H*2;
+    const ctx = cv.getContext('2d'); ctx.scale(2,2); ctx.drawImage(img, 0, 0, e.W, e.H);
+    cv.toBlob(b=>{ if(b) grafDescargarBlob(b, nombre+'.png'); else toast('No se pudo generar la imagen','error'); }, 'image/png');
+  }catch(err){ toast('No se pudo generar la imagen','error'); }
+}
+
+function imprimirGraficas(){
+  const grupos = state.graficasGrupos || [];
+  const win = window.open('', '_blank');
+  if(!win){ toast('El navegador bloqueó la ventana. Permite las ventanas emergentes para esta página.','error'); return; }
+  const rows = graficasFiltradas();
+  const dias = rows.map(r=>r._dia).sort();
+  const sub = grafSubtitulo();
+  const estilos = 'body{font-family:Arial,Helvetica,sans-serif;padding:20px;color:#111;margin:0;} h1{font-size:18px;margin:0 0 4px;} .meta{font-size:12.5px;color:#555;margin-bottom:16px;} .g{break-inside:avoid;page-break-inside:avoid;margin-bottom:18px;} svg{max-width:100%;height:auto;display:block;} @page{size:A4 landscape;margin:12mm;}';
+  const cuerpo = grupos.map(g=>`<div class="g">${grafExport(g).svg}</div>`).join('');
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Gráficas de mantenimiento</title><style>${estilos}</style></head><body><h1>Gráficas de mantenimiento</h1><div class="meta">${rows.length} registro(s)${dias.length?' · del '+grafDmy(dias[0])+' al '+grafDmy(dias[dias.length-1]):''}${sub?' · '+esc(sub):''}</div>${cuerpo}<script>window.onload=function(){window.print();};<\/script></body></html>`);
+  win.document.close();
+}
 
 /* ============================================================
    TAB: CATÁLOGO (admin)
