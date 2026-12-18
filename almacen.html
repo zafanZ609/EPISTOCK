@@ -106,6 +106,7 @@
   .badge.err{background:var(--red-50);color:var(--red);}
   .badge.ok{background:#f0fdf4;color:var(--green);}
   .badge.refmiss{background:var(--blue-50);color:var(--blue);}
+  .badge.pend{background:var(--amber-50);color:var(--amber-dark);}
   .ref-missing{color:var(--red);font-weight:700;text-decoration:underline wavy var(--red);text-underline-offset:3px;}
   .filters-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;}
   .filters-row select,.filters-row input{padding:8px 10px;border:1.5px solid var(--steel-200);border-radius:8px;font-size:13px;}
@@ -179,6 +180,11 @@ const state = {
   misRecuentos:null,
   adminRecuentos:null,
   detalleRecuento:null,
+  // --- Responsables / revisión de recepciones ---
+  puedeRevisar:false,
+  ajustesCatalogo:null,
+  responsablesLista:null,
+  responsablesTrabajadores:null,
 };
 
 /* ============================================================
@@ -241,6 +247,10 @@ async function loadPerfilYTrabajador(){
     const { data:trab } = await sb.from('trabajadores').select('id, numero_empleado, nombre').eq('id', perfil.trabajador_id).maybeSingle();
     state.trabajador = trab || null;
   } else { state.trabajador = null; }
+  try{
+    const { data:puede } = await sb.rpc('alm_puede_revisar');
+    state.puedeRevisar = !!puede;
+  }catch(e){ state.puedeRevisar = false; }
 }
 async function bootstrap(){
   await loadEmpresa();
@@ -252,7 +262,7 @@ async function bootstrap(){
 sb.auth.onAuthStateChange(async (event, session) => {
   state.session = session;
   if(session){ await loadPerfilYTrabajador(); }
-  else { state.perfil=null; state.trabajador=null; state.loginStep='numero'; state.loginMode='trabajador'; state.loginNumero=''; state.loginError=''; }
+  else { state.perfil=null; state.trabajador=null; state.puedeRevisar=false; state.loginStep='numero'; state.loginMode='trabajador'; state.loginNumero=''; state.loginError=''; }
   render();
 });
 async function logout(){ await sb.auth.signOut(); state.tab='nueva'; }
@@ -393,6 +403,7 @@ function availableTabs(){
   if(state.area === 'recepcion'){
     if(state.trabajador){ tabs.push(['nueva','Nueva descarga'], ['mis','Mis registros']); }
     if(state.perfil.rol==='admin'){ tabs.push(['catalogo','Catálogo']); }
+    if(state.perfil.rol==='admin'){ tabs.push(['responsables','Responsables']); }
   } else {
     if(state.trabajador){ tabs.push(['stock_nuevo','Nuevo recuento'], ['stock_mis','Mis recuentos']); }
     if(state.perfil.rol==='admin'){ tabs.push(['stock_referencias','Referencias'], ['stock_recuentos','Recuentos']); }
@@ -434,7 +445,7 @@ function bindShellEvents(){
 function renderTab(){
   document.querySelectorAll('nav.tabs button').forEach(b=> b.classList.toggle('active', b.dataset.tab===state.tab));
   const map = {
-    nueva:renderTabNueva, mis:renderTabMis, catalogo:renderTabCatalogo,
+    nueva:renderTabNueva, mis:renderTabMis, catalogo:renderTabCatalogo, responsables:renderTabResponsables,
     stock_nuevo:renderTabStockNuevo, stock_mis:renderTabStockMis,
     stock_referencias:renderTabStockReferencias, stock_recuentos:renderTabStockRecuentos,
   };
@@ -681,6 +692,7 @@ function pintarListaDescargasEn(slotId, lista, origen){
   slot.innerHTML = lista.map(d=>{
     const nFotos = (d.alm_fotos && d.alm_fotos[0] && d.alm_fotos[0].count) || 0;
     const nombre = d.nombre ? esc(d.nombre) : `Descarga del ${fmtFecha(d.created_at)}`;
+    const estadoBadge = d.estado==='revisado' ? '<span class="badge ok">Revisado</span>' : '<span class="badge pend">Pendiente</span>';
     return `
       <button class="descarga-item" data-open="${d.id}">
         <div>
@@ -689,6 +701,7 @@ function pintarListaDescargasEn(slotId, lista, origen){
             ${d.documento_transporte_url?'<span class="doc-chip">📄 Doc. transporte</span>':''}
             ${d.notas ? '<span class="doc-chip" style="color:var(--steel-600);background:var(--steel-100)">📝 Notas</span>' : ''}
           </div>
+          <div class="meta">${estadoBadge}</div>
         </div>
         <span class="chevron">›</span>
       </button>`;
@@ -700,15 +713,21 @@ function pintarListaDescargasEn(slotId, lista, origen){
    DETALLE DE UNA DESCARGA
    ============================================================ */
 async function abrirDetalle(id, origen){
-  state.detalle = { id, origen, descarga:null, fotos:[], cargando:true };
+  state.detalle = { id, origen, descarga:null, fotos:[], ajustes:[], cargando:true };
   state.tab = origen; renderTab();
-  const [{ data: descarga, error: e1 }, { data: fotos, error: e2 }] = await Promise.all([
+  const [{ data: descarga, error: e1 }, { data: fotos, error: e2 }, { data: ajustes, error: e3 }] = await Promise.all([
     sb.from('alm_descargas').select('*').eq('id', id).single(),
     sb.from('alm_fotos').select('*').eq('sesion_id', id).order('ts', { ascending:true }),
+    sb.from('alm_descarga_ajustes').select('*, alm_stock_referencias(referencia, descripcion)').eq('descarga_id', id).order('created_at'),
   ]);
   if(e1 || !descarga){ toast('No se pudo abrir la descarga','error'); state.detalle=null; renderTab(); return; }
   state.detalle.descarga = descarga;
   state.detalle.fotos = fotos || [];
+  state.detalle.ajustes = ajustes || [];
+  if(state.puedeRevisar && state.ajustesCatalogo===null){
+    const { data: cat } = await sb.from('alm_stock_referencias').select('id, referencia, descripcion').eq('activo', true).order('referencia');
+    state.ajustesCatalogo = cat || [];
+  }
   state.detalle.cargando = false;
   renderDetalle();
 }
@@ -731,10 +750,15 @@ function renderDetalle(){
         </div>
         <button class="btn btn-outline btn-sm" id="btn-export-csv">Exportar CSV</button>
       </div>
-      <p class="hint">${fmtFechaHora(d.created_at)} · Operario: ${esc(d.trabajador_nombre)||'—'} (Nº ${esc(d.numero_empleado)||'—'}) · ${fotos.length} etiqueta${fotos.length===1?'':'s'}</p>
+      <p class="hint">${fmtFechaHora(d.created_at)} · Operario: ${esc(d.trabajador_nombre)||'—'} (Nº ${esc(d.numero_empleado)||'—'}) · ${fotos.length} etiqueta${fotos.length===1?'':'s'}
+        &nbsp;${d.estado==='revisado' ? '<span class="badge ok">Revisado</span>' : '<span class="badge pend">Pendiente de revisar</span>'}</p>
+      ${d.estado==='revisado' ? `<p class="hint" style="margin-top:2px">Revisada el ${fmtFechaHora(d.revisado_en)} por ${esc(d.revisado_por_nombre)||'—'}. El stock de almacén ya se ha actualizado con esta recepción.</p>` : ''}
 
       <div class="section-title" style="margin-top:16px">Resumen por referencia</div>
       ${renderResumenReferencia(fotos)}
+
+      ${renderAjustesSeccion(det)}
+      ${renderBotonRevisado(det)}
 
       <div class="section-title" style="margin-top:16px">Documento de transporte / albarán</div>
       <div class="doc-transporte-box">
@@ -780,6 +804,82 @@ function renderDetalle(){
   document.getElementById('btn-guardar-cabecera').onclick = guardarCabeceraDescarga;
   document.getElementById('det-doc-input').onchange = onCambiarDocumentoDetalle;
   document.getElementById('btn-export-csv').onclick = ()=> exportarCSV(fotos, d);
+  bindAjustesEvents();
+  const btnRevisado = document.getElementById('btn-revisado-ok');
+  if(btnRevisado) btnRevisado.onclick = onRevisadoOk;
+}
+/* ------------------------------------------------------------
+   Correcciones manuales y aprobación ("Revisado-OK") de una recepción
+   ------------------------------------------------------------ */
+function renderAjustesSeccion(det){
+  const puedeEditar = state.puedeRevisar && det.descarga.estado==='pendiente';
+  if(!puedeEditar && !det.ajustes.length) return '';
+  const catalogo = state.ajustesCatalogo || [];
+  return `
+    <div class="section-title" style="margin-top:16px">Correcciones manuales</div>
+    ${det.ajustes.length ? `<div class="table-scroll"><table class="admin-table">
+      <thead><tr><th>Referencia</th><th>Cantidad</th><th>Nota</th><th>Quién</th>${puedeEditar?'<th></th>':''}</tr></thead>
+      <tbody>${det.ajustes.map(a=>`
+        <tr>
+          <td>${esc(a.alm_stock_referencias ? a.alm_stock_referencias.referencia : '')}</td>
+          <td>${a.cantidad>0?'+':''}${a.cantidad}</td>
+          <td>${esc(a.nota)||'—'}</td>
+          <td>${esc(a.trabajador_nombre)||'—'}</td>
+          ${puedeEditar?`<td><button class="btn btn-outline btn-sm" data-del-ajuste="${a.id}">Quitar</button></td>`:''}
+        </tr>`).join('')}
+      </tbody></table></div>` : `<p class="hint" style="margin:0 0 6px">Sin correcciones manuales.</p>`}
+    ${puedeEditar ? `
+      <div class="cap-row" style="margin-top:10px;flex-wrap:wrap">
+        <select id="ajuste-ref" style="flex:2;min-width:180px;padding:7px 8px;border:1.5px solid var(--steel-200);border-radius:7px;font-size:13px">
+          <option value="">Referencia…</option>
+          ${catalogo.map(r=>`<option value="${r.id}">${esc(r.referencia)}${r.descripcion?' — '+esc(r.descripcion):''}</option>`).join('')}
+        </select>
+        <input type="number" id="ajuste-cantidad" placeholder="± cantidad" style="width:110px;padding:7px 8px;border:1.5px solid var(--steel-200);border-radius:7px;font-size:13px">
+      </div>
+      <input type="text" id="ajuste-nota" placeholder="Nota (opcional)" style="width:100%;padding:9px 10px;border:1.5px solid var(--steel-200);border-radius:8px;font-size:14px;margin-top:6px">
+      <button class="btn btn-outline btn-sm" id="btn-add-ajuste" style="width:auto;margin-top:8px">+ Añadir corrección</button>
+    ` : ''}`;
+}
+function bindAjustesEvents(){
+  const btnAdd = document.getElementById('btn-add-ajuste');
+  if(btnAdd) btnAdd.onclick = onAddAjuste;
+  document.querySelectorAll('[data-del-ajuste]').forEach(b=> b.onclick = ()=> onDelAjuste(b.dataset.delAjuste));
+}
+async function onAddAjuste(){
+  const refId = document.getElementById('ajuste-ref').value;
+  const cantidad = parseFloat(document.getElementById('ajuste-cantidad').value);
+  const nota = document.getElementById('ajuste-nota').value.trim();
+  if(!refId){ toast('Selecciona una referencia','error'); return; }
+  if(!cantidad){ toast('Indica una cantidad distinta de cero','error'); return; }
+  const det = state.detalle;
+  const nombreQuien = state.trabajador ? state.trabajador.nombre : 'Administrador';
+  const { error } = await sb.from('alm_descarga_ajustes').insert({ descarga_id: det.id, referencia_id: refId, cantidad, nota: nota||null, trabajador_nombre: nombreQuien });
+  if(error){ toast('Error al añadir la corrección: '+error.message,'error'); return; }
+  toast('Corrección añadida','success');
+  abrirDetalle(det.id, det.origen);
+}
+async function onDelAjuste(id){
+  if(!confirm('¿Quitar esta corrección?')) return;
+  const det = state.detalle;
+  const { error } = await sb.from('alm_descarga_ajustes').delete().eq('id', id);
+  if(error){ toast('Error al quitar la corrección: '+error.message,'error'); return; }
+  abrirDetalle(det.id, det.origen);
+}
+function renderBotonRevisado(det){
+  if(!state.puedeRevisar || det.descarga.estado!=='pendiente') return '';
+  return `<div style="margin-top:16px">
+    <button class="btn btn-amber" id="btn-revisado-ok" style="width:auto">Revisado-OK: añadir al stock</button>
+    <p class="hint">Suma al stock de almacén el total por referencia (etiquetas reconocidas + correcciones manuales) y bloquea esta recepción para que no se pueda volver a aprobar.</p>
+  </div>`;
+}
+async function onRevisadoOk(){
+  if(!confirm('¿Confirmas que esta recepción está revisada? Se añadirá al stock de almacén y la recepción quedará bloqueada.')) return;
+  const det = state.detalle;
+  const { error } = await sb.rpc('alm_marcar_revisado', { p_descarga_id: det.id });
+  if(error){ toast('Error al marcar como revisada: '+error.message,'error'); return; }
+  toast('Recepción revisada: stock actualizado','success');
+  state.misDescargas=null; state.catalogoDescargas=null;
+  abrirDetalle(det.id, det.origen);
 }
 // Agrupa las etiquetas de la descarga por referencia: nº de cajas (nº de
 // etiquetas de esa referencia) y cantidad total (suma del primer número
@@ -842,6 +942,64 @@ function exportarCSV(fotos, descarga){
   const nombreArchivo = (descarga.nombre || fmtFecha(descarga.created_at)).replace(/[^a-zA-Z0-9._-]+/g,'_');
   a.download = `almacen_${nombreArchivo}.csv`;
   a.click();
+}
+
+/* ============================================================
+   RESPONSABLES DE ALMACÉN (admin) — conceder/revocar permiso
+   para revisar y aprobar recepciones ("Revisado-OK")
+   ============================================================ */
+async function renderTabResponsables(){
+  const c = document.getElementById('tab-content');
+  if(state.responsablesLista===null || state.responsablesTrabajadores===null){
+    c.innerHTML = '<div class="spinner"></div>';
+    const [{ data:permisos, error:e1 }, { data:trabs, error:e2 }] = await Promise.all([
+      sb.from('alm_permisos').select('*').order('nombre'),
+      sb.from('trabajadores').select('id, nombre, numero_empleado, auth_user_id').eq('activo', true).order('nombre'),
+    ]);
+    if(e1) toast('Error al cargar responsables: '+e1.message,'error');
+    if(e2) toast('Error al cargar trabajadores: '+e2.message,'error');
+    state.responsablesLista = permisos || [];
+    state.responsablesTrabajadores = trabs || [];
+  }
+  const yaIds = new Set(state.responsablesLista.map(p=>p.trabajador_id));
+  const disponibles = state.responsablesTrabajadores.filter(t=> t.auth_user_id && !yaIds.has(t.id));
+  c.innerHTML = `
+    <div class="card">
+      <h2>Responsables de almacén (${state.responsablesLista.length})</h2>
+      <p class="hint" style="margin-top:-6px">Pueden revisar y aprobar recepciones de material (botón "Revisado-OK" y correcciones manuales), igual que un administrador, pero solo en esa parte del almacén. El trabajador debe tener ya acceso creado (número de empleado con contraseña).</p>
+      <div class="field"><label>Conceder permiso a un trabajador</label>
+        <select id="resp-select">
+          <option value="">Selecciona un trabajador…</option>
+          ${disponibles.map(t=>`<option value="${t.id}">${esc(t.nombre)} (Nº ${esc(t.numero_empleado)})</option>`).join('')}
+        </select>
+        ${state.responsablesTrabajadores.some(t=>!t.auth_user_id) ? `<p class="hint">Los trabajadores que todavía no han creado su acceso no aparecen en esta lista.</p>` : ''}
+      </div>
+      <div id="resp-lista"></div>
+    </div>`;
+  document.getElementById('resp-select').onchange = async e=>{
+    const id = e.target.value; if(!id) return;
+    const t = state.responsablesTrabajadores.find(x=>x.id===id);
+    const { error } = await sb.from('alm_permisos').insert({ user_id: t.auth_user_id, trabajador_id: t.id, nombre: t.nombre });
+    if(error){ toast('Error al conceder el permiso: '+error.message,'error'); return; }
+    toast('Permiso concedido','success'); state.responsablesLista=null; renderTabResponsables();
+  };
+  pintarListaResponsables();
+}
+function pintarListaResponsables(){
+  const slot = document.getElementById('resp-lista');
+  if(!slot) return;
+  if(!state.responsablesLista.length){ slot.innerHTML = '<div class="empty-state">Todavía no hay responsables de almacén.</div>'; return; }
+  slot.innerHTML = state.responsablesLista.map(p=>`
+    <div class="descarga-item">
+      <div><div class="nombre">${esc(p.nombre)}</div></div>
+      <button class="btn btn-danger btn-sm" data-revocar="${p.user_id}">Quitar permiso</button>
+    </div>`).join('');
+  slot.querySelectorAll('[data-revocar]').forEach(b=> b.onclick = async ()=>{
+    if(!confirm('¿Quitar el permiso de responsable a esta persona?')) return;
+    const { error } = await sb.from('alm_permisos').delete().eq('user_id', b.dataset.revocar);
+    if(error){ toast('Error al quitar el permiso: '+error.message,'error'); return; }
+    state.responsablesLista=null; renderTabResponsables();
+  });
 }
 
 /* ============================================================
@@ -1142,7 +1300,7 @@ function pintarListaRecuentos(lista, origen, titulo){
   slot.querySelectorAll('[data-open-recuento]').forEach(b=> b.onclick = ()=> abrirDetalleRecuento(b.dataset.openRecuento, origen));
 }
 async function abrirDetalleRecuento(id, origen){
-  state.detalleRecuento = { id, origen, recuento:null, items:[], cargando:true };
+  state.detalleRecuento = { id, origen, recuento:null, items:[], informe:null, cargando:true };
   state.tab = origen; renderTab();
   const [{ data: recuento, error: e1 }, { data: items, error: e2 }] = await Promise.all([
     sb.from('alm_stock_recuentos').select('*').eq('id', id).single(),
@@ -1151,6 +1309,11 @@ async function abrirDetalleRecuento(id, origen){
   if(e1 || !recuento){ toast('No se pudo abrir el recuento','error'); state.detalleRecuento=null; renderTab(); return; }
   state.detalleRecuento.recuento = recuento;
   state.detalleRecuento.items = items || [];
+  if(origen==='stock_recuentos' && state.puedeRevisar){
+    const { data: informe, error: e3 } = await sb.rpc('alm_recuento_informe', { p_recuento_id: id });
+    if(e3) toast('No se pudo calcular el informe teórico: '+e3.message,'error');
+    state.detalleRecuento.informe = informe || [];
+  }
   state.detalleRecuento.cargando = false;
   renderDetalleRecuento();
 }
@@ -1159,6 +1322,9 @@ function renderDetalleRecuento(){
   const det = state.detalleRecuento;
   if(!det || det.cargando){ c.innerHTML = '<div class="spinner"></div>'; return; }
   const r = det.recuento, items = det.items;
+  const mostrarInforme = det.origen==='stock_recuentos' && state.puedeRevisar;
+  const informeMap = new Map((det.informe||[]).map(i=>[i.item_id, i]));
+  const fmtTeorico = v => v==null ? '—' : Number(v).toLocaleString('es-ES',{maximumFractionDigits:1});
   c.innerHTML = `
     <button class="back-link" id="btn-volver-recuento">← Volver</button>
     <div class="card">
@@ -1169,21 +1335,45 @@ function renderDetalleRecuento(){
         </div>
         <button class="btn btn-outline btn-sm" id="btn-export-stock-excel">Exportar a Excel</button>
       </div>
+      ${mostrarInforme ? `<p class="hint">Elige, por referencia, si el punto de partida a partir de ahora es la cantidad contada por el operario o la teórica calculada a partir de los movimientos de almacén. Siempre queda constancia de ambos valores.</p>` : ''}
       <div class="table-scroll"><table class="admin-table">
-        <thead><tr><th>Referencia</th><th>Descripción</th><th>Desglose</th><th>Total unidades</th></tr></thead>
+        <thead><tr><th>Referencia</th><th>Descripción</th><th>Desglose</th><th>Total contado</th>${mostrarInforme?'<th>Teórico</th><th>Punto de partida</th>':''}</tr></thead>
         <tbody>
-          ${items.map(it=>`
+          ${items.map(it=>{
+            let celdaInforme = '';
+            if(mostrarInforme){
+              const inf = informeMap.get(it.id);
+              const teor = inf ? fmtTeorico(inf.valor_teorico_calculado) : '—';
+              if(it.origen_valor){
+                celdaInforme = `<td>${teor}</td><td><span class="badge ${it.origen_valor==='contado'?'ok':'refmiss'}">${it.origen_valor==='contado'?'Contado':'Teórico'}</span></td>`;
+              } else {
+                celdaInforme = `<td>${teor}</td><td style="white-space:nowrap">
+                  <button class="btn btn-outline btn-sm" data-elegir="${it.id}" data-origen="contado">Usar contado</button>
+                  <button class="btn btn-outline btn-sm" data-elegir="${it.id}" data-origen="teorico">Usar teórico</button>
+                </td>`;
+              }
+            }
+            return `
             <tr>
               <td>${esc(it.referencia)}</td>
               <td>${esc(it.descripcion)||'—'}</td>
               <td>${(it.detalle||[]).map(d=>`${d.cajas}×${d.capacidad}`).join(' + ')}${it.picos?`${(it.detalle||[]).length?' + ':''}${it.picos} picos`:''}</td>
               <td><strong>${it.total}</strong></td>
-            </tr>`).join('')}
+              ${celdaInforme}
+            </tr>`;}).join('')}
         </tbody>
       </table></div>
     </div>`;
   document.getElementById('btn-volver-recuento').onclick = ()=>{ state.detalleRecuento=null; renderTab(); };
   document.getElementById('btn-export-stock-excel').onclick = ()=> exportarStockExcel(items, r);
+  if(mostrarInforme){
+    document.querySelectorAll('[data-elegir]').forEach(b=> b.onclick = async ()=>{
+      const { error } = await sb.rpc('alm_recuento_elegir', { p_item_id: b.dataset.elegir, p_origen: b.dataset.origen });
+      if(error){ toast('Error al guardar: '+error.message,'error'); return; }
+      toast('Guardado','success');
+      abrirDetalleRecuento(det.id, det.origen);
+    });
+  }
 }
 function exportarStockExcel(items, recuento){
   const filas = items.map(it=>({

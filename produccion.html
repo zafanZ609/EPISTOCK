@@ -190,6 +190,7 @@ function hoyStr(){ return iso(new Date()); }
 function addDays(s, n){ const d = new Date(s+'T12:00:00'); d.setDate(d.getDate()+n); return iso(d); }
 function diaCorto(s){ return new Date(s+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short', day:'numeric'}); }
 function diaLargo(s){ return new Date(s+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long', day:'numeric', month:'long'}); }
+function fechaHoraCorta(iso){ if(!iso) return '—'; return new Date(iso).toLocaleString('es-ES',{timeZone:'Europe/Madrid',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}); }
 function toMin(t){ if(!t) return 0; const [a,b] = String(t).split(':'); return (+a)*60 + (+b||0); }
 function minToClock(m){ m = ((Math.round(m) % 1440) + 1440) % 1440; return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
 function toast(msg, x){ const t=document.createElement('div'); const tipo = typeof x==='string' ? x : (x>=5000 ? 'error' : ''); t.className='toast'+(tipo?' '+tipo:''); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), typeof x==='number' ? x : 3200); }
@@ -621,7 +622,7 @@ async function vStock(){
       <label style="margin:0"><input type="checkbox" id="sTodas"> Ver también piezas sin consumo</label>
       <button id="sXls" class="sm">Exportar Excel</button>
     </div>
-    <p class="mut" style="margin-top:0">Parte del último recuento de cada pieza (que ya incluye lo consumido ese día) y descuenta, según el escandallo, la programación desde el día siguiente al recuento. Cada celda muestra el stock que quedaría al final del día y, debajo, el consumo de ese día.</p>
+    <p class="mut" style="margin-top:0">El "stock actual" ya incluye lo realmente fabricado y recibido en almacén hasta ahora mismo (no lo planificado). A partir de hoy, la previsión para los próximos días descuenta, según el escandallo, lo que esté programado. Cada celda muestra el stock que quedaría al final del día y, debajo, el consumo previsto de ese día.</p>
     <div id="sBody" class="scroll"><div class="spinner"></div></div></div>`;
   $('#sDias').onchange = e => { localStorage.setItem('prod_stk_dias', e.target.value); vStock(); };
   $('#sTodas').onchange = pintar;
@@ -636,12 +637,12 @@ async function vStock(){
       .sort((a,b) => (a.rotura||'9999').localeCompare(b.rotura||'9999') || a.referencia.localeCompare(b.referencia));
     if(!filas.length){ $('#sBody').innerHTML = '<p class="mut">No hay consumos programados en este horizonte. Revisa que haya programación y que los productos tengan escandallo.</p>'; return; }
     $('#sBody').innerHTML = `<table class="stk"><thead><tr>
-      <th>Pieza</th><th class="num">Recuento</th><th class="num">Consumo<br>antes de hoy</th>
-      ${diasArr.map(d=>`<th class="num">${h(diaCorto(d))}</th>`).join('')}<th>Cobertura</th><th class="num">Falta para<br>el horizonte</th></tr></thead><tbody>
+      <th>Pieza</th><th class="num">Stock actual</th><th class="num">Consumo<br>antes de hoy</th>
+      ${diasArr.map(d=>`<th class="num">${h(diaCorto(d))}</th>`).join('')}<th>Cobertura</th><th class="num">Falta para<br>el horizonte</th><th>Último movimiento</th></tr></thead><tbody>
       ${filas.map(c => {
         let ant = c.stock==null ? null : c.stock - c.previo;
         return `<tr><td><b>${h(c.referencia)}</b><small>${h(c.descripcion)}</small></td>
-          <td class="num">${c.stock==null?'<span class="tag warn">Sin recuento</span>':fmt(c.stock,0)+`<small>${h(diaCorto(c.fecha_recuento))}</small>`}</td>
+          <td class="num">${c.stock==null?'<span class="tag warn">Sin recuento</span>':fmt(c.stock,0)+`<small>recuento ${h(diaCorto(c.fecha_recuento))}</small>`}</td>
           <td class="num">${fmt(c.previo,0)}</td>
           ${diasArr.map(d => { const x = c.dias[d];
             if(c.stock==null) return `<td class="num">–${x?.consumo?`<small>−${fmt(x.consumo,0)}</small>`:''}</td>`;
@@ -649,14 +650,16 @@ async function vStock(){
             const cls = rest<0 ? 'neg' : (x && x.consumo>0 && rest < x.consumo ? 'low' : '');
             return `<td class="num ${cls}">${fmt(rest,0)}${x?.consumo?`<small>−${fmt(x.consumo,0)}</small>`:''}</td>`; }).join('')}
           <td>${c.stock==null ? '<span class="tag warn">Sin recuento</span>' : c.rotura ? `<span class="tag bad">Llega hasta ${h(diaCorto(addDays(c.rotura,-1)))}</span>` : '<span class="tag ok">Cubre el horizonte</span>'}</td>
-          <td class="num">${c.final<0 && c.stock!=null ? fmt(-c.final,0) : ''}</td></tr>`; }).join('')}
+          <td class="num">${c.final<0 && c.stock!=null ? fmt(-c.final,0) : ''}</td>
+          <td><small>${h(fechaHoraCorta(c.fecha_ultimo_movimiento))}</small></td></tr>`; }).join('')}
       </tbody></table>`;
   }
   pintar();
   $('#sXls').onclick = () => {
-    const rows = filas.map(c => { const o = { 'Pieza':c.referencia, 'Descripción':c.descripcion, 'Stock recuento':c.stock, 'Fecha recuento':c.fecha_recuento, 'Consumo antes de hoy':c.previo };
+    const rows = filas.map(c => { const o = { 'Pieza':c.referencia, 'Descripción':c.descripcion, 'Stock actual':c.stock, 'Fecha recuento':c.fecha_recuento, 'Consumo antes de hoy':c.previo };
       diasArr.forEach(d => o['Fin ' + d] = c.dias[d]?.restante ?? null);
-      o['Rotura'] = c.rotura || ''; o['Falta para el horizonte'] = c.final<0 ? -c.final : 0; return o; });
+      o['Rotura'] = c.rotura || ''; o['Falta para el horizonte'] = c.final<0 ? -c.final : 0;
+      o['Último movimiento'] = c.fecha_ultimo_movimiento ? fechaHoraCorta(c.fecha_ultimo_movimiento) : ''; return o; });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Cobertura');
     XLSX.writeFile(wb, `cobertura_stock_${hoy}.xlsx`);
   };
